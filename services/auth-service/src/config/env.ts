@@ -29,6 +29,20 @@ const loadedConfig = ConfigLoader.load<{
   jwtServiceAccessExpiry: { env: "JWT_SERVICE_ACCESS_EXPIRY", default: "15m" },
 });
 
+// marketing-service (MEM). Unlike the other registeredServiceClients, it has no built-in fallback
+// secret: the client is registered only when MARKETING_SERVICE_CLIENT_SECRET is set, so an
+// unconfigured environment can never accept a guessable default.
+export const marketingServiceClients = (env: NodeJS.ProcessEnv = process.env) =>
+  env.MARKETING_SERVICE_CLIENT_SECRET
+    ? [
+        {
+          clientId: env.MARKETING_SERVICE_CLIENT_ID || "marketing-service-id",
+          clientSecret: env.MARKETING_SERVICE_CLIENT_SECRET,
+          scope: "marketing",
+        },
+      ]
+    : [];
+
 export const config = {
   ...loadedConfig,
   registeredServiceClients: [
@@ -77,5 +91,6 @@ export const config = {
       clientSecret: process.env.VENDOR_SERVICE_CLIENT_SECRET || "vendor-service-secret",
       scope: "vendor",
     },
+    ...marketingServiceClients(),
   ],
 };

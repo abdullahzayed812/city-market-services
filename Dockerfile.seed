@@ -18,6 +18,7 @@ COPY services/notification-service/package.json     ./services/notification-serv
 COPY services/payment-service/package.json          ./services/payment-service/
 COPY services/rating-service/package.json           ./services/rating-service/
 COPY services/websocket-gateway/package.json        ./services/websocket-gateway/
+COPY services/marketing-service/package.json        ./services/marketing-service/
 COPY web/admin-dashboard/package.json               ./web/admin-dashboard/
 COPY web/vendor-dashboard/package.json              ./web/vendor-dashboard/
 COPY web/delivery-dashboard/package.json            ./web/delivery-dashboard/
@@ -51,6 +52,9 @@ RUN cd services/order-service && npm run build
 COPY services/delivery-service/ ./services/delivery-service/
 RUN cd services/delivery-service && npm run build
 
+COPY services/marketing-service/ ./services/marketing-service/
+RUN cd services/marketing-service && npm run build
+
 # ─── Stage 3: Seed runner ─────────────────────────────────────────────────────
 FROM node:20-alpine
 WORKDIR /app
@@ -65,6 +69,7 @@ COPY --from=builder /app/services/vendor-service/dist       ./services/vendor-se
 COPY --from=builder /app/services/catalog-service/dist      ./services/catalog-service/dist
 COPY --from=builder /app/services/order-service/dist        ./services/order-service/dist
 COPY --from=builder /app/services/delivery-service/dist     ./services/delivery-service/dist
+COPY --from=builder /app/services/marketing-service/dist    ./services/marketing-service/dist
 
 COPY docker/seed-runner.sh /seed-runner.sh
 RUN chmod +x /seed-runner.sh

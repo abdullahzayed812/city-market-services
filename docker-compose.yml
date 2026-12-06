@@ -80,6 +80,8 @@ services:
         condition: service_healthy
     environment:
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      # init-schemas.sh grants databases added after the first deploy to this user
+      DB_USER: ${DB_USER:-citymarket}
     volumes:
       - ./docker/mysql/init-schemas.sh:/init-schemas.sh:ro
       - ./services/auth-service/src/infrastructure/database/schema.sql:/schemas/auth-service.sql:ro
@@ -91,6 +93,7 @@ services:
       - ./services/notification-service/src/infrastructure/database/schema.sql:/schemas/notification-service.sql:ro
       - ./services/payment-service/src/infrastructure/database/schema.sql:/schemas/payment-service.sql:ro
       - ./services/rating-service/src/infrastructure/database/schema.sql:/schemas/rating-service.sql:ro
+      - ./services/marketing-service/src/infrastructure/database/schema.sql:/schemas/marketing-service.sql:ro
     command: sh /init-schemas.sh
 
   db-seed:
@@ -201,6 +204,8 @@ services:
       NOTIFICATION_SERVICE_CLIENT_SECRET: ${NOTIFICATION_SERVICE_CLIENT_SECRET}
       VENDOR_SERVICE_CLIENT_ID: vendor-service-id
       VENDOR_SERVICE_CLIENT_SECRET: ${VENDOR_SERVICE_CLIENT_SECRET}
+      MARKETING_SERVICE_CLIENT_ID: marketing-service-id
+      MARKETING_SERVICE_CLIENT_SECRET: ${MARKETING_SERVICE_CLIENT_SECRET}
 
   user-service:
     <<: *rabbitmq-service
@@ -483,6 +488,39 @@ services:
       R2_PRIVATE_BUCKET: ${R2_PRIVATE_BUCKET:-}
       SUBMISSION_ALLOW_PUBLIC_BUCKET: ${SUBMISSION_ALLOW_PUBLIC_BUCKET:-false}
       CDN_URL: ${CDN_URL:-https://pub-7511c1b2d5e34cdb8067140032d3eec0.r2.dev}
+
+  # Marketing & Experience Management (MEM): app experience control, later campaigns/offers.
+  # Not routed through nginx yet (that is MEM task P1-04).
+  marketing-service:
+    <<: *rabbitmq-service
+    build:
+      context: .
+      dockerfile: Dockerfile.service
+      args:
+        SERVICE_PATH: services/marketing-service
+        SERVICE_MAIN: dist/server.js
+    environment:
+      PORT: 3013
+      DB_HOST: mysql
+      DB_PORT: 3306
+      DB_USER: ${DB_USER:-citymarket}
+      DB_PASSWORD: ${DB_PASSWORD}
+      DB_NAME: marketing_db
+      # Optional: reads fall back to the database while Redis is down
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
+      RABBITMQ_URL: amqp://${RABBITMQ_USER:-guest}:${RABBITMQ_PASSWORD:-guest}@rabbitmq:5672
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET}
+      JWT_SERVICE_ACCESS_SECRET: ${JWT_SERVICE_ACCESS_SECRET}
+      AUTH_SERVICE_TOKEN_URL: http://auth-service:3001/oauth/token
+      MARKETING_SERVICE_CLIENT_ID: marketing-service-id
+      MARKETING_SERVICE_CLIENT_SECRET: ${MARKETING_SERVICE_CLIENT_SECRET}
+    healthcheck:
+      # Readiness: 200 while marketing_db is reachable (also when only Redis is down)
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3013/health/ready >/dev/null 2>&1 || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
 
   # ────────────────────────────────────────────
   #  Nginx — API Gateway (replaces api-gateway service)

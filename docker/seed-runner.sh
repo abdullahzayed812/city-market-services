@@ -1,6 +1,15 @@
 #!/bin/sh
 set -e
 
+# marketing_db was added after the first deploy, so its baseline rows can't sit behind the
+# sentinel below (existing volumes would never get them). The seed only inserts missing app
+# configs and never changes existing rows, so it runs on every start. A failure here is
+# reported but doesn't stop the other services from starting.
+echo "[db-seed] Ensuring marketing app configs (marketing_db)..."
+if ! DB_NAME="marketing_db" node "/app/services/marketing-service/dist/infrastructure/database/seed-db.js"; then
+  echo "[db-seed] WARNING: marketing_db seed failed. Fix it, then run: npm run db:seed:marketing"
+fi
+
 # Sentinel: if any users exist, seeds have already been applied
 SEEDED=$(mysql -h "$DB_HOST" -u"$DB_USER" -p"$DB_PASSWORD" auth_db \
   -sN -e "SELECT COUNT(*) FROM users" 2>/dev/null || echo "0")

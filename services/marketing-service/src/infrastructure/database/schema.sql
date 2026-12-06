@@ -1,0 +1,91 @@
+-- marketing_db (marketing-service). MEM Phase 01: App Experience Control + MEM audit log.
+-- Applied on every `docker compose up` by docker/mysql/init-schemas.sh and by `npm run db:init`.
+-- Every statement must stay safe to run again on an existing database: CREATE TABLE IF NOT
+-- EXISTS only, indexes and constraints declared inline (no separate CREATE INDEX / ALTER),
+-- and no data statements (seed rows live in seed-db.ts).
+-- Instants are TIMESTAMP (stored as UTC by MySQL), the convention of the other services.
+
+-- One row per gated app: the baseline (minimum / latest version and store link per
+-- platform) and the emergency override. Admin apps have no row: they are never gated.
+CREATE TABLE IF NOT EXISTS app_experience_configs (
+  app_key ENUM('CUSTOMER', 'MERCHANT', 'DELIVERY_OFFICE', 'COURIER', 'FREE_COURIER') NOT NULL PRIMARY KEY,
+  -- NULL = no minimum (never force an update on that platform)
+  min_version_android VARCHAR(32) NULL,
+  min_version_ios VARCHAR(32) NULL,
+  latest_version_android VARCHAR(32) NULL,
+  latest_version_ios VARCHAR(32) NULL,
+  store_url_android VARCHAR(512) NULL,
+  store_url_ios VARCHAR(512) NULL,
+  -- Emergency override: anything but NONE wins over every other mode
+  emergency_mode ENUM('NONE', 'MAINTENANCE', 'COMING_SOON') NOT NULL DEFAULT 'NONE',
+  emergency_reason TEXT NULL,
+  -- D-18: new orders / freelance claims are refused while the emergency is on
+  emergency_block_new_work BOOLEAN NOT NULL DEFAULT TRUE,
+  emergency_set_by VARCHAR(36) NULL,
+  emergency_set_at TIMESTAMP NULL DEFAULT NULL,
+  -- Bumped on every change (audit/debug, the public ETag hashes the resolved payload)
+  config_version INT UNSIGNED NOT NULL DEFAULT 1,
+  updated_by VARCHAR(36) NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  -- An emergency always carries a reason
+  CONSTRAINT chk_app_cfg_emergency_reason CHECK (emergency_mode = 'NONE' OR emergency_reason IS NOT NULL)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Scheduled modes per app. Active while starts_at <= now < ends_at (ends_at NULL = open-ended)
+-- and status = SCHEDULED. FORCE_UPDATE is not a rule mode: it comes from the minimum version.
+CREATE TABLE IF NOT EXISTS app_experience_rules (
+  id VARCHAR(36) NOT NULL PRIMARY KEY,
+  app_key ENUM('CUSTOMER', 'MERCHANT', 'DELIVERY_OFFICE', 'COURIER', 'FREE_COURIER') NOT NULL,
+  mode ENUM('COMING_SOON', 'MAINTENANCE', 'ANNOUNCEMENT') NOT NULL,
+  title_ar VARCHAR(200) NULL,
+  title_en VARCHAR(200) NULL,
+  body_ar TEXT NULL,
+  body_en TEXT NULL,
+  image_url VARCHAR(1024) NULL,
+  -- COMING_SOON countdown target (optional)
+  countdown_to TIMESTAMP NULL DEFAULT NULL,
+  cta_label_ar VARCHAR(100) NULL,
+  cta_label_en VARCHAR(100) NULL,
+  cta_url VARCHAR(1024) NULL,
+  starts_at TIMESTAMP NOT NULL,
+  ends_at TIMESTAMP NULL DEFAULT NULL,
+  -- Ties among active rules of the same mode: higher priority, later starts_at, smaller id
+  priority INT NOT NULL DEFAULT 0,
+  -- Essential screens for work in progress stay usable (maintenance allowlists)
+  allow_active_work BOOLEAN NOT NULL DEFAULT TRUE,
+  -- D-18: refuse new orders / freelance claims while this rule is the effective mode
+  block_new_work BOOLEAN NOT NULL DEFAULT TRUE,
+  -- Announcements only: the user may close it (remembered per rule id)
+  dismissible BOOLEAN NOT NULL DEFAULT TRUE,
+  status ENUM('DRAFT', 'SCHEDULED', 'CANCELLED') NOT NULL DEFAULT 'DRAFT',
+  created_by VARCHAR(36) NOT NULL,
+  updated_by VARCHAR(36) NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX idx_app_rules_lookup (app_key, status, starts_at, ends_at),
+  CONSTRAINT fk_app_rules_config FOREIGN KEY (app_key) REFERENCES app_experience_configs (app_key)
+    ON UPDATE RESTRICT ON DELETE RESTRICT,
+  CONSTRAINT chk_app_rules_window CHECK (ends_at IS NULL OR ends_at > starts_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- MEM-wide admin audit trail. Append-only: the application only ever INSERTs, in the same
+-- transaction as the change it records. before_data / after_data hold JSON snapshots
+-- (named so to avoid the reserved word BEFORE).
+CREATE TABLE IF NOT EXISTS admin_audit_log (
+  id VARCHAR(36) NOT NULL PRIMARY KEY,
+  actor_user_id VARCHAR(36) NOT NULL,
+  actor_role VARCHAR(32) NOT NULL,
+  entity_type VARCHAR(64) NOT NULL,
+  entity_id VARCHAR(64) NOT NULL,
+  action VARCHAR(64) NOT NULL,
+  before_data JSON NULL,
+  after_data JSON NULL,
+  reason TEXT NULL,
+  ip VARCHAR(45) NULL,
+  user_agent VARCHAR(512) NULL,
+  correlation_id VARCHAR(64) NULL,
+  created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  INDEX idx_audit_entity (entity_type, entity_id, created_at),
+  INDEX idx_audit_actor (actor_user_id, created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

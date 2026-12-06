@@ -1,0 +1,29 @@
+{
+  "name": "marketing-service",
+  "version": "1.0.0",
+  "main": "dist/server.js",
+  "scripts": {
+    "dev": "ts-node-dev --respawn --transpile-only src/server.ts",
+    "build": "tsc && node -e \"require('fs').copyFileSync('src/infrastructure/database/schema.sql','dist/infrastructure/database/schema.sql')\"",
+    "start": "node dist/server.js",
+    "typecheck": "tsc --noEmit -p tsconfig.test.json",
+    "test": "node --test -r ts-node/register/transpile-only src/__tests__/*.test.ts",
+    "db:init": "ts-node src/infrastructure/database/init-db.ts",
+    "db:seed": "ts-node src/infrastructure/database/seed-db.ts",
+    "db:reset": "ts-node src/infrastructure/database/reset-db.ts"
+  },
+  "dependencies": {
+    "@city-market/shared": "file:../../shared",
+    "cors": "^2.8.6",
+    "express": "^4.18.2",
+    "ioredis": "^5.10.1",
+    "mysql2": "^3.6.5"
+  },
+  "devDependencies": {
+    "@types/cors": "^2.8.19",
+    "@types/express": "^4.17.21",
+    "@types/node": "^20.10.5",
+    "ts-node-dev": "^2.0.0",
+    "typescript": "^5.3.3"
+  }
+}
