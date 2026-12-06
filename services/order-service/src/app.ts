@@ -124,15 +124,17 @@ export const createApp = () => {
 
   // SLA timers handled by BullMQ — see OrderSlaManager and OrderSlaWorker above
 
+  // Liveness probe: static, no data, so it stays ahead of the global authenticate (behind it,
+  // it answered 401 and container health checks could never pass)
+  app.get("/health", (req, res) => {
+    res.json({ status: "healthy", service: "order-service" });
+  });
+
   app.use(authenticate);
 
   app.use("/", createOrderRoutes(orderController));
   app.use("/commission-tiers", createCommissionTierRoutes(commissionTierController));
   app.use("/settlements", createSettlementRoutes(settlementController));
-
-  app.get("/health", (req, res) => {
-    res.json({ status: "healthy", service: "order-service" });
-  });
 
   app.use(errorHandler);
 

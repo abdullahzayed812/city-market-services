@@ -23,10 +23,15 @@ shared/src/**/*.d.ts
 shared/src/**/*.d.ts.map
 
 
-# Environment variables
+# Environment variables (at any depth; example files stay tracked)
 .env
 .env.*
+*.env
 !.env.example
+!**/.env.example
+# Backups and temp files of scripts/rotate-secrets.mjs (backups default to ~/.citymarket)
+*.env.*.bak
+.*.rotate-*.tmp
 
 # Firebase & Secrets
 firebase-service-account.json

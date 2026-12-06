@@ -25,7 +25,8 @@ if [[ -f "$ENV_FILE" ]]; then
 fi
 
 DB_HOST="${DB_HOST:-127.0.0.1}"
-DB_PORT="${DB_PORT:-3307}"
+# CityMarket MySQL is published on 127.0.0.1:${MYSQL_HOST_PORT:-3317} (docker-compose.yml)
+DB_PORT="${DB_PORT:-${MYSQL_HOST_PORT:-3317}}"
 DB_USER="${DB_USER:-citymarket}"
 DB_PASSWORD="${DB_PASSWORD:?DB_PASSWORD is required}"
 MYSQL_ROOT_PASSWORD="${MYSQL_ROOT_PASSWORD:-}"

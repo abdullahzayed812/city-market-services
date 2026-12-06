@@ -67,6 +67,12 @@ export const createApp = () => {
   );
   const submissionImageController = new SubmissionImageController(submissionImageService);
 
+  // Liveness probe: static, no data, so it stays ahead of the global authenticate (behind it,
+  // it answered 401 and container health checks could never pass)
+  app.get("/health", (_req, res) => {
+    res.json({ status: "healthy", service: "media-service" });
+  });
+
   app.use(authenticate);
   app.use("/", createMediaRoutes(mediaController));
   app.use(
@@ -77,10 +83,6 @@ export const createApp = () => {
       uploadWindowMs: config.submissionUploadWindowMs,
     }),
   );
-
-  app.get("/health", (_req, res) => {
-    res.json({ status: "healthy", service: "media-service" });
-  });
 
   app.use(errorHandler);
 

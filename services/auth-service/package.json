@@ -9,6 +9,7 @@
     "test": "node --test -r ts-node/register/transpile-only src/__tests__/*.test.ts",
     "db:init": "ts-node src/infrastructure/database/init-db.ts",
     "db:seed": "ts-node src/infrastructure/database/seed-db.ts",
+    "db:seed:admin-permissions": "ts-node src/infrastructure/database/seed-admin-permissions.ts",
     "db:reset": "ts-node src/infrastructure/database/reset-db.ts",
     "migrate:make": "knex migrate:make -x ts --knexfile knexfile.ts",
     "migrate:latest": "knex migrate:latest --knexfile knexfile.ts",

@@ -49,13 +49,15 @@ export const createApp = () => {
   // authenticate middleware below.
   app.get("/customers/check-phone", userController.checkPhoneAvailable);
 
-  app.use(authenticate);
-
-  app.use("/", createUserRoutes(userController));
-
+  // Liveness probe: static, no data, so it stays ahead of the global authenticate (behind it,
+  // it answered 401 and container health checks could never pass)
   app.get("/health", (req, res) => {
     res.json({ status: "healthy", service: "user-service" });
   });
+
+  app.use(authenticate);
+
+  app.use("/", createUserRoutes(userController));
 
   app.use(errorHandler);
 

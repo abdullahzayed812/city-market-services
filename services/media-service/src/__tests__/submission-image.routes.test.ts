@@ -1,5 +1,6 @@
-process.env.JWT_ACCESS_SECRET = "test-access-secret";
-process.env.JWT_SERVICE_ACCESS_SECRET = "test-service-secret";
+// Strong, distinct per-run secrets: config/env rejects short or placeholder values
+process.env.JWT_ACCESS_SECRET = require("crypto").randomBytes(48).toString("base64url");
+process.env.JWT_SERVICE_ACCESS_SECRET = require("crypto").randomBytes(48).toString("base64url");
 
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";

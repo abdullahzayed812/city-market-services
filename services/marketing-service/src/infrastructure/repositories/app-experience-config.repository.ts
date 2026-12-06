@@ -29,7 +29,7 @@ const toEntity = (r: RowDataPacket): AppExperienceConfig => ({
 
 // Read side only for now. Writes (baseline, emergency, rules) arrive with the admin API.
 export class AppExperienceConfigRepository implements IAppExperienceConfigRepository {
-  constructor(private readonly db: IDatabase) {}
+  constructor(private readonly db: Pick<IDatabase, "getPool">) {}
 
   async findAll(): Promise<AppExperienceConfig[]> {
     const [rows] = await this.db.getPool().query<RowDataPacket[]>(`SELECT ${COLUMNS} FROM app_experience_configs ORDER BY app_key`);

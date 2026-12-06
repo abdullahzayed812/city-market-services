@@ -1,7 +1,4 @@
-process.env.JWT_ACCESS_SECRET = "test-access-secret";
-process.env.JWT_SERVICE_ACCESS_SECRET = "test-service-secret";
-process.env.DB_USER = process.env.DB_USER || "unused";
-process.env.DB_PASSWORD = process.env.DB_PASSWORD || "unused";
+import "./helpers/env";
 
 import { test, describe, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
@@ -17,6 +14,9 @@ import { ISessionRepository } from "../core/interfaces/session.repository";
 import { AuthService } from "../application/services/auth.service";
 import { AuthController } from "../presentation/controllers/auth.controller";
 import { createAuthRoutes } from "../presentation/routes/auth.routes";
+import { AdminPermissionService } from "../application/services/admin-permission.service";
+import { AdminPermissionController } from "../presentation/controllers/admin-permission.controller";
+import { InternalPermissionController } from "../presentation/controllers/internal-permission.controller";
 import { config } from "../config/env";
 
 type PublicUser = Omit<User, "passwordHash">;
@@ -65,7 +65,7 @@ class MemoryUserRepository implements IUserRepository {
 
 const repo = new MemoryUserRepository();
 // None of the routes under test touch sessions
-const authService = new AuthService(repo, {} as ISessionRepository);
+const authService = new AuthService(repo, {} as ISessionRepository, { listActive: async () => [] });
 
 // Tokens are minted the same way production mints them: user tokens with the user secret,
 // service tokens through the real client-credentials issuer (so scopes match config/env.ts).
@@ -83,7 +83,14 @@ let server: ReturnType<express.Express["listen"]>;
 before(async () => {
   const app = express();
   app.use(express.json());
-  app.use("/", createAuthRoutes(new AuthController(authService)));
+  // Permission routes are covered by admin-permissions.routes.test.ts; this verifier refuses all
+  const permissionService = new AdminPermissionService({ checkAccess: async () => "session_invalid" } as any);
+  const permissions = {
+    controller: new AdminPermissionController(permissionService),
+    verifier: permissionService.verifier,
+    internal: { controller: new InternalPermissionController(permissionService, process.env.JWT_ACCESS_SECRET!), caller: { clientId: "marketing-service-id", scope: "marketing" } },
+  };
+  app.use("/", createAuthRoutes(new AuthController(authService), permissions));
   app.use(errorHandler);
   server = app.listen(0);
   await new Promise((r) => server.once("listening", r));

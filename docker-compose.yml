@@ -12,6 +12,13 @@ x-logging: &default-logging
 # ─────────────────────────────────────────────
 x-service-defaults: &service-defaults
   restart: unless-stopped
+  # Liveness: every service answers GET /health on its PORT without a token
+  healthcheck:
+    test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:$${PORT}/health >/dev/null 2>&1 || exit 1"]
+    interval: 15s
+    timeout: 5s
+    retries: 5
+    start_period: 20s
   networks:
     - citymarket
   logging: *default-logging
@@ -30,6 +37,13 @@ x-service-defaults: &service-defaults
 # ─────────────────────────────────────────────
 x-rabbitmq-service: &rabbitmq-service
   restart: unless-stopped
+  # Liveness: every service answers GET /health on its PORT without a token
+  healthcheck:
+    test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:$${PORT}/health >/dev/null 2>&1 || exit 1"]
+    interval: 15s
+    timeout: 5s
+    retries: 5
+    start_period: 20s
   networks:
     - citymarket
   logging: *default-logging
@@ -67,8 +81,10 @@ services:
       interval: 10s
       timeout: 5s
       retries: 10
+    # Loopback only: host tools (scripts/backup-mysql.sh, local dev) reach it on 127.0.0.1;
+    # services use mysql:3306 on the Docker network. Never publish on all interfaces.
     ports:
-      - "3307:3306"
+      - "127.0.0.1:${MYSQL_HOST_PORT:-3317}:3306"
 
   db-init:
     image: mysql:8.0
@@ -111,14 +127,20 @@ services:
       DB_PORT: 3306
       DB_USER: ${DB_USER:-citymarket}
       DB_PASSWORD: ${DB_PASSWORD}
-      # Placeholders for required vars validated at config load — not used during seeding
-      JWT_ACCESS_SECRET: seed-placeholder
-      JWT_REFRESH_SECRET: seed-placeholder
-      JWT_SERVICE_ACCESS_SECRET: seed-placeholder
-      ORDER_SERVICE_CLIENT_SECRET: seed-placeholder
-      VENDOR_SERVICE_CLIENT_SECRET: seed-placeholder
-      DELIVERY_SERVICE_CLIENT_SECRET: seed-placeholder
-      CATALOG_SERVICE_CLIENT_SECRET: seed-placeholder
+      # Each seed loads its service's config, which validates these secrets strictly (no
+      # placeholders accepted), so the seed gets the real values. They are not used to seed.
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?JWT_ACCESS_SECRET must be set in .env}
+      JWT_SERVICE_ACCESS_SECRET: ${JWT_SERVICE_ACCESS_SECRET:?JWT_SERVICE_ACCESS_SECRET must be set in .env}
+      ADMIN_SERVICE_CLIENT_SECRET: ${ADMIN_SERVICE_CLIENT_SECRET:?ADMIN_SERVICE_CLIENT_SECRET must be set in .env}
+      ORDER_SERVICE_CLIENT_SECRET: ${ORDER_SERVICE_CLIENT_SECRET:?ORDER_SERVICE_CLIENT_SECRET must be set in .env}
+      DELIVERY_SERVICE_CLIENT_SECRET: ${DELIVERY_SERVICE_CLIENT_SECRET:?DELIVERY_SERVICE_CLIENT_SECRET must be set in .env}
+      WEBSOCKET_GATEWAY_CLIENT_SECRET: ${WEBSOCKET_GATEWAY_CLIENT_SECRET:?WEBSOCKET_GATEWAY_CLIENT_SECRET must be set in .env}
+      RATING_SERVICE_CLIENT_SECRET: ${RATING_SERVICE_CLIENT_SECRET:?RATING_SERVICE_CLIENT_SECRET must be set in .env}
+      PAYMENT_SERVICE_CLIENT_SECRET: ${PAYMENT_SERVICE_CLIENT_SECRET:?PAYMENT_SERVICE_CLIENT_SECRET must be set in .env}
+      CATALOG_SERVICE_CLIENT_SECRET: ${CATALOG_SERVICE_CLIENT_SECRET:?CATALOG_SERVICE_CLIENT_SECRET must be set in .env}
+      NOTIFICATION_SERVICE_CLIENT_SECRET: ${NOTIFICATION_SERVICE_CLIENT_SECRET:?NOTIFICATION_SERVICE_CLIENT_SECRET must be set in .env}
+      VENDOR_SERVICE_CLIENT_SECRET: ${VENDOR_SERVICE_CLIENT_SECRET:?VENDOR_SERVICE_CLIENT_SECRET must be set in .env}
+      MARKETING_SERVICE_CLIENT_SECRET: ${MARKETING_SERVICE_CLIENT_SECRET:?MARKETING_SERVICE_CLIENT_SECRET must be set in .env}
 
   redis:
     image: redis:7-alpine
@@ -139,11 +161,16 @@ services:
       retries: 5
     volumes:
       - redis_data:/data
+    # Loopback only (services use redis:6379 on the Docker network)
     ports:
-      - "6380:6379"
+      - "127.0.0.1:6380:6379"
 
   rabbitmq:
     image: rabbitmq:3.13-management-alpine
+    # Fixed hostname: the node is named rabbit@<hostname> and keeps its data directory under
+    # that name. Without it the hostname is the container id, so every recreate started a new,
+    # empty node next to the old one in the same volume.
+    hostname: rabbitmq
     restart: unless-stopped
     networks:
       - citymarket
@@ -157,9 +184,10 @@ services:
       interval: 10s
       timeout: 5s
       retries: 10
+    # Loopback only: AMQP and the management UI (services use rabbitmq:5672 on the Docker network)
     ports:
-      - "5673:5672"
-      - "15673:15672"
+      - "127.0.0.1:5673:5672"
+      - "127.0.0.1:15673:15672"
 
   # ────────────────────────────────────────────
   #  Backend services
@@ -180,32 +208,32 @@ services:
       DB_PASSWORD: ${DB_PASSWORD}
       DB_NAME: auth_db
       REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
-      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET}
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?JWT_ACCESS_SECRET must be set in .env}
       JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET}
-      JWT_SERVICE_ACCESS_SECRET: ${JWT_SERVICE_ACCESS_SECRET}
+      JWT_SERVICE_ACCESS_SECRET: ${JWT_SERVICE_ACCESS_SECRET:?JWT_SERVICE_ACCESS_SECRET must be set in .env}
       JWT_ACCESS_EXPIRY: ${JWT_ACCESS_EXPIRY:-15m}
       JWT_REFRESH_EXPIRY: ${JWT_REFRESH_EXPIRY:-30d}
       JWT_SERVICE_ACCESS_EXPIRY: ${JWT_SERVICE_ACCESS_EXPIRY:-15m}
       ADMIN_SERVICE_CLIENT_ID: admin-service-id
-      ADMIN_SERVICE_CLIENT_SECRET: ${ADMIN_SERVICE_CLIENT_SECRET}
+      ADMIN_SERVICE_CLIENT_SECRET: ${ADMIN_SERVICE_CLIENT_SECRET:?ADMIN_SERVICE_CLIENT_SECRET must be set in .env}
       ORDER_SERVICE_CLIENT_ID: order-service-id
-      ORDER_SERVICE_CLIENT_SECRET: ${ORDER_SERVICE_CLIENT_SECRET}
+      ORDER_SERVICE_CLIENT_SECRET: ${ORDER_SERVICE_CLIENT_SECRET:?ORDER_SERVICE_CLIENT_SECRET must be set in .env}
       DELIVERY_SERVICE_CLIENT_ID: delivery-service-id
-      DELIVERY_SERVICE_CLIENT_SECRET: ${DELIVERY_SERVICE_CLIENT_SECRET}
+      DELIVERY_SERVICE_CLIENT_SECRET: ${DELIVERY_SERVICE_CLIENT_SECRET:?DELIVERY_SERVICE_CLIENT_SECRET must be set in .env}
       WEBSOCKET_GATEWAY_CLIENT_ID: websocket-gateway-id
-      WEBSOCKET_GATEWAY_CLIENT_SECRET: ${WEBSOCKET_GATEWAY_CLIENT_SECRET}
+      WEBSOCKET_GATEWAY_CLIENT_SECRET: ${WEBSOCKET_GATEWAY_CLIENT_SECRET:?WEBSOCKET_GATEWAY_CLIENT_SECRET must be set in .env}
       RATING_SERVICE_CLIENT_ID: rating-service-id
-      RATING_SERVICE_CLIENT_SECRET: ${RATING_SERVICE_CLIENT_SECRET}
+      RATING_SERVICE_CLIENT_SECRET: ${RATING_SERVICE_CLIENT_SECRET:?RATING_SERVICE_CLIENT_SECRET must be set in .env}
       PAYMENT_SERVICE_CLIENT_ID: payment-service-id
-      PAYMENT_SERVICE_CLIENT_SECRET: ${PAYMENT_SERVICE_CLIENT_SECRET}
+      PAYMENT_SERVICE_CLIENT_SECRET: ${PAYMENT_SERVICE_CLIENT_SECRET:?PAYMENT_SERVICE_CLIENT_SECRET must be set in .env}
       CATALOG_SERVICE_CLIENT_ID: catalog-service-id
-      CATALOG_SERVICE_CLIENT_SECRET: ${CATALOG_SERVICE_CLIENT_SECRET}
+      CATALOG_SERVICE_CLIENT_SECRET: ${CATALOG_SERVICE_CLIENT_SECRET:?CATALOG_SERVICE_CLIENT_SECRET must be set in .env}
       NOTIFICATION_SERVICE_CLIENT_ID: notification-service-id
-      NOTIFICATION_SERVICE_CLIENT_SECRET: ${NOTIFICATION_SERVICE_CLIENT_SECRET}
+      NOTIFICATION_SERVICE_CLIENT_SECRET: ${NOTIFICATION_SERVICE_CLIENT_SECRET:?NOTIFICATION_SERVICE_CLIENT_SECRET must be set in .env}
       VENDOR_SERVICE_CLIENT_ID: vendor-service-id
-      VENDOR_SERVICE_CLIENT_SECRET: ${VENDOR_SERVICE_CLIENT_SECRET}
+      VENDOR_SERVICE_CLIENT_SECRET: ${VENDOR_SERVICE_CLIENT_SECRET:?VENDOR_SERVICE_CLIENT_SECRET must be set in .env}
       MARKETING_SERVICE_CLIENT_ID: marketing-service-id
-      MARKETING_SERVICE_CLIENT_SECRET: ${MARKETING_SERVICE_CLIENT_SECRET}
+      MARKETING_SERVICE_CLIENT_SECRET: ${MARKETING_SERVICE_CLIENT_SECRET:?MARKETING_SERVICE_CLIENT_SECRET must be set in .env}
 
   user-service:
     <<: *rabbitmq-service
@@ -223,8 +251,8 @@ services:
       DB_PASSWORD: ${DB_PASSWORD}
       DB_NAME: user_db
       REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
-      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET}
-      JWT_SERVICE_ACCESS_SECRET: ${JWT_SERVICE_ACCESS_SECRET}
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?JWT_ACCESS_SECRET must be set in .env}
+      JWT_SERVICE_ACCESS_SECRET: ${JWT_SERVICE_ACCESS_SECRET:?JWT_SERVICE_ACCESS_SECRET must be set in .env}
       RABBITMQ_URL: amqp://${RABBITMQ_USER:-guest}:${RABBITMQ_PASSWORD:-guest}@rabbitmq:5672
 
   vendor-service:
@@ -246,9 +274,9 @@ services:
       AUTH_SERVICE_URL: http://auth-service:3001
       AUTH_SERVICE_TOKEN_URL: http://auth-service:3001/oauth/token
       VENDOR_SERVICE_CLIENT_ID: vendor-service-id
-      VENDOR_SERVICE_CLIENT_SECRET: ${VENDOR_SERVICE_CLIENT_SECRET}
-      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET}
-      JWT_SERVICE_ACCESS_SECRET: ${JWT_SERVICE_ACCESS_SECRET}
+      VENDOR_SERVICE_CLIENT_SECRET: ${VENDOR_SERVICE_CLIENT_SECRET:?VENDOR_SERVICE_CLIENT_SECRET must be set in .env}
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?JWT_ACCESS_SECRET must be set in .env}
+      JWT_SERVICE_ACCESS_SECRET: ${JWT_SERVICE_ACCESS_SECRET:?JWT_SERVICE_ACCESS_SECRET must be set in .env}
       RABBITMQ_URL: amqp://${RABBITMQ_USER:-guest}:${RABBITMQ_PASSWORD:-guest}@rabbitmq:5672
       MEDIA_SERVICE_URL: http://media-service:3012
 
@@ -268,14 +296,14 @@ services:
       DB_PASSWORD: ${DB_PASSWORD}
       DB_NAME: catalog_db
       REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
-      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET}
-      JWT_SERVICE_ACCESS_SECRET: ${JWT_SERVICE_ACCESS_SECRET}
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?JWT_ACCESS_SECRET must be set in .env}
+      JWT_SERVICE_ACCESS_SECRET: ${JWT_SERVICE_ACCESS_SECRET:?JWT_SERVICE_ACCESS_SECRET must be set in .env}
       RABBITMQ_URL: amqp://${RABBITMQ_USER:-guest}:${RABBITMQ_PASSWORD:-guest}@rabbitmq:5672
       MEDIA_SERVICE_URL: http://media-service:3012
       VENDOR_SERVICE_URL: http://vendor-service:3003
       AUTH_SERVICE_TOKEN_URL: http://auth-service:3001/oauth/token
       CATALOG_SERVICE_CLIENT_ID: catalog-service-id
-      CATALOG_SERVICE_CLIENT_SECRET: ${CATALOG_SERVICE_CLIENT_SECRET}
+      CATALOG_SERVICE_CLIENT_SECRET: ${CATALOG_SERVICE_CLIENT_SECRET:?CATALOG_SERVICE_CLIENT_SECRET must be set in .env}
 
   order-service:
     <<: *rabbitmq-service
@@ -299,10 +327,10 @@ services:
       AUTH_SERVICE_URL: http://auth-service:3001
       AUTH_SERVICE_TOKEN_URL: http://auth-service:3001/oauth/token
       ORDER_SERVICE_CLIENT_ID: order-service-id
-      ORDER_SERVICE_CLIENT_SECRET: ${ORDER_SERVICE_CLIENT_SECRET}
+      ORDER_SERVICE_CLIENT_SECRET: ${ORDER_SERVICE_CLIENT_SECRET:?ORDER_SERVICE_CLIENT_SECRET must be set in .env}
       ORDER_CONFIRMATION_TIMEOUT_MINUTES: ${ORDER_CONFIRMATION_TIMEOUT_MINUTES:-2}
-      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET}
-      JWT_SERVICE_ACCESS_SECRET: ${JWT_SERVICE_ACCESS_SECRET}
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?JWT_ACCESS_SECRET must be set in .env}
+      JWT_SERVICE_ACCESS_SECRET: ${JWT_SERVICE_ACCESS_SECRET:?JWT_SERVICE_ACCESS_SECRET must be set in .env}
       RABBITMQ_URL: amqp://${RABBITMQ_USER:-guest}:${RABBITMQ_PASSWORD:-guest}@rabbitmq:5672
 
   delivery-service:
@@ -327,14 +355,14 @@ services:
       AUTH_SERVICE_URL: http://auth-service:3001
       AUTH_SERVICE_TOKEN_URL: http://auth-service:3001/oauth/token
       DELIVERY_SERVICE_CLIENT_ID: delivery-service-id
-      DELIVERY_SERVICE_CLIENT_SECRET: ${DELIVERY_SERVICE_CLIENT_SECRET}
+      DELIVERY_SERVICE_CLIENT_SECRET: ${DELIVERY_SERVICE_CLIENT_SECRET:?DELIVERY_SERVICE_CLIENT_SECRET must be set in .env}
       FREELANCE_ENABLED: ${FREELANCE_ENABLED:-false}
       OFFICE_PRIORITY_WINDOW_MINS: ${OFFICE_PRIORITY_WINDOW_MINS:-2}
       FREELANCE_RADIUS_KM: ${FREELANCE_RADIUS_KM:-5}
       FREELANCE_MAX_CASH_HELD: ${FREELANCE_MAX_CASH_HELD:-2000}
       COURIER_LOCATION_STALE_MINUTES: ${COURIER_LOCATION_STALE_MINUTES:-10}
-      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET}
-      JWT_SERVICE_ACCESS_SECRET: ${JWT_SERVICE_ACCESS_SECRET}
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?JWT_ACCESS_SECRET must be set in .env}
+      JWT_SERVICE_ACCESS_SECRET: ${JWT_SERVICE_ACCESS_SECRET:?JWT_SERVICE_ACCESS_SECRET must be set in .env}
       RABBITMQ_URL: amqp://${RABBITMQ_USER:-guest}:${RABBITMQ_PASSWORD:-guest}@rabbitmq:5672
 
   admin-service:
@@ -362,9 +390,9 @@ services:
       RATING_SERVICE_URL: http://rating-service:3010
       AUTH_SERVICE_TOKEN_URL: http://auth-service:3001/oauth/token
       ADMIN_SERVICE_CLIENT_ID: admin-service-id
-      ADMIN_SERVICE_CLIENT_SECRET: ${ADMIN_SERVICE_CLIENT_SECRET}
-      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET}
-      JWT_SERVICE_ACCESS_SECRET: ${JWT_SERVICE_ACCESS_SECRET}
+      ADMIN_SERVICE_CLIENT_SECRET: ${ADMIN_SERVICE_CLIENT_SECRET:?ADMIN_SERVICE_CLIENT_SECRET must be set in .env}
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?JWT_ACCESS_SECRET must be set in .env}
+      JWT_SERVICE_ACCESS_SECRET: ${JWT_SERVICE_ACCESS_SECRET:?JWT_SERVICE_ACCESS_SECRET must be set in .env}
       # ADMIN_DATA_CHANGED events (admins' screens refresh live)
       RABBITMQ_URL: amqp://${RABBITMQ_USER:-guest}:${RABBITMQ_PASSWORD:-guest}@rabbitmq:5672
 
@@ -385,15 +413,15 @@ services:
       DB_NAME: notification_db
       REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
       RABBITMQ_URL: amqp://${RABBITMQ_USER:-guest}:${RABBITMQ_PASSWORD:-guest}@rabbitmq:5672
-      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET}
-      JWT_SERVICE_ACCESS_SECRET: ${JWT_SERVICE_ACCESS_SECRET}
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?JWT_ACCESS_SECRET must be set in .env}
+      JWT_SERVICE_ACCESS_SECRET: ${JWT_SERVICE_ACCESS_SECRET:?JWT_SERVICE_ACCESS_SECRET must be set in .env}
       FIREBASE_SERVICE_ACCOUNT_JSON: ${FIREBASE_SERVICE_ACCOUNT_JSON:-}
       FIREBASE_SERVICE_ACCOUNT_PATH: ${FIREBASE_SERVICE_ACCOUNT_PATH:-/run/secrets/firebase-service-account.json}
       # Looks up the admin accounts that receive admin notifications
       AUTH_SERVICE_URL: http://auth-service:3001
       AUTH_SERVICE_TOKEN_URL: http://auth-service:3001/oauth/token
       NOTIFICATION_SERVICE_CLIENT_ID: notification-service-id
-      NOTIFICATION_SERVICE_CLIENT_SECRET: ${NOTIFICATION_SERVICE_CLIENT_SECRET}
+      NOTIFICATION_SERVICE_CLIENT_SECRET: ${NOTIFICATION_SERVICE_CLIENT_SECRET:?NOTIFICATION_SERVICE_CLIENT_SECRET must be set in .env}
     secrets:
       - source: firebase-service-account
         target: /run/secrets/firebase-service-account.json
@@ -416,9 +444,9 @@ services:
       REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
       AUTH_SERVICE_TOKEN_URL: http://auth-service:3001/oauth/token
       PAYMENT_SERVICE_CLIENT_ID: payment-service-id
-      PAYMENT_SERVICE_CLIENT_SECRET: ${PAYMENT_SERVICE_CLIENT_SECRET}
-      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET}
-      JWT_SERVICE_ACCESS_SECRET: ${JWT_SERVICE_ACCESS_SECRET}
+      PAYMENT_SERVICE_CLIENT_SECRET: ${PAYMENT_SERVICE_CLIENT_SECRET:?PAYMENT_SERVICE_CLIENT_SECRET must be set in .env}
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?JWT_ACCESS_SECRET must be set in .env}
+      JWT_SERVICE_ACCESS_SECRET: ${JWT_SERVICE_ACCESS_SECRET:?JWT_SERVICE_ACCESS_SECRET must be set in .env}
 
   rating-service:
     <<: *rabbitmq-service
@@ -442,9 +470,9 @@ services:
       AUTH_SERVICE_URL: http://auth-service:3001
       AUTH_SERVICE_TOKEN_URL: http://auth-service:3001/oauth/token
       RATING_SERVICE_CLIENT_ID: rating-service-id
-      RATING_SERVICE_CLIENT_SECRET: ${RATING_SERVICE_CLIENT_SECRET}
-      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET}
-      JWT_SERVICE_ACCESS_SECRET: ${JWT_SERVICE_ACCESS_SECRET}
+      RATING_SERVICE_CLIENT_SECRET: ${RATING_SERVICE_CLIENT_SECRET:?RATING_SERVICE_CLIENT_SECRET must be set in .env}
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?JWT_ACCESS_SECRET must be set in .env}
+      JWT_SERVICE_ACCESS_SECRET: ${JWT_SERVICE_ACCESS_SECRET:?JWT_SERVICE_ACCESS_SECRET must be set in .env}
       RABBITMQ_URL: amqp://${RABBITMQ_USER:-guest}:${RABBITMQ_PASSWORD:-guest}@rabbitmq:5672
 
   websocket-gateway:
@@ -463,8 +491,8 @@ services:
       AUTH_SERVICE_URL: http://auth-service:3001
       AUTH_SERVICE_TOKEN_URL: http://auth-service:3001/oauth/token
       WEBSOCKET_GATEWAY_CLIENT_ID: websocket-gateway-id
-      WEBSOCKET_GATEWAY_CLIENT_SECRET: ${WEBSOCKET_GATEWAY_CLIENT_SECRET}
-      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET}
+      WEBSOCKET_GATEWAY_CLIENT_SECRET: ${WEBSOCKET_GATEWAY_CLIENT_SECRET:?WEBSOCKET_GATEWAY_CLIENT_SECRET must be set in .env}
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?JWT_ACCESS_SECRET must be set in .env}
       REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
       RABBITMQ_URL: amqp://${RABBITMQ_USER:-guest}:${RABBITMQ_PASSWORD:-guest}@rabbitmq:5672
 
@@ -478,8 +506,8 @@ services:
         SERVICE_MAIN: dist/server.js
     environment:
       PORT: 3012
-      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET}
-      JWT_SERVICE_ACCESS_SECRET: ${JWT_SERVICE_ACCESS_SECRET}
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?JWT_ACCESS_SECRET must be set in .env}
+      JWT_SERVICE_ACCESS_SECRET: ${JWT_SERVICE_ACCESS_SECRET:?JWT_SERVICE_ACCESS_SECRET must be set in .env}
       R2_ENDPOINT: ${R2_ENDPOINT}
       R2_ACCESS_KEY_ID: ${R2_ACCESS_KEY_ID}
       R2_SECRET_ACCESS_KEY: ${R2_SECRET_ACCESS_KEY}
@@ -490,7 +518,8 @@ services:
       CDN_URL: ${CDN_URL:-https://pub-7511c1b2d5e34cdb8067140032d3eec0.r2.dev}
 
   # Marketing & Experience Management (MEM): app experience control, later campaigns/offers.
-  # Not routed through nginx yet (that is MEM task P1-04).
+  # Reached via nginx at /api/v1/marketing/* (/internal/* is refused at the edge). No host
+  # port: only nginx and other services on the compose network can reach it.
   marketing-service:
     <<: *rabbitmq-service
     build:
@@ -509,11 +538,13 @@ services:
       # Optional: reads fall back to the database while Redis is down
       REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
       RABBITMQ_URL: amqp://${RABBITMQ_USER:-guest}:${RABBITMQ_PASSWORD:-guest}@rabbitmq:5672
-      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET}
-      JWT_SERVICE_ACCESS_SECRET: ${JWT_SERVICE_ACCESS_SECRET}
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?JWT_ACCESS_SECRET must be set in .env}
+      JWT_SERVICE_ACCESS_SECRET: ${JWT_SERVICE_ACCESS_SECRET:?JWT_SERVICE_ACCESS_SECRET must be set in .env}
       AUTH_SERVICE_TOKEN_URL: http://auth-service:3001/oauth/token
+      # Admin permission checks (POST /internal/admin-permissions/check), internal network only
+      AUTH_SERVICE_URL: http://auth-service:3001
       MARKETING_SERVICE_CLIENT_ID: marketing-service-id
-      MARKETING_SERVICE_CLIENT_SECRET: ${MARKETING_SERVICE_CLIENT_SECRET}
+      MARKETING_SERVICE_CLIENT_SECRET: ${MARKETING_SERVICE_CLIENT_SECRET:?MARKETING_SERVICE_CLIENT_SECRET must be set in .env}
     healthcheck:
       # Readiness: 200 while marketing_db is reachable (also when only Redis is down)
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3013/health/ready >/dev/null 2>&1 || exit 1"]
@@ -548,6 +579,7 @@ services:
       - rating-service
       - websocket-gateway
       - media-service
+      - marketing-service
       - customer-web
     ports:
       - "80:80"

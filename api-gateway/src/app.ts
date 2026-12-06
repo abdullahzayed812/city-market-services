@@ -4,6 +4,7 @@ import helmet from "helmet";
 import cookieParser from "cookie-parser";
 import { createRoutes } from "./routes";
 import { rateLimit } from "./middlewares/rate-limit.middleware";
+import { blockPathPrefixes } from "./middlewares/internal-block.middleware";
 import { config } from "./config/env";
 import { Logger, errorHandler, correlation, idempotency } from "@city-market/shared/node";
 
@@ -12,6 +13,12 @@ export const createApp = () => {
 
   // 1. Correlation ID (First middleware to catch all logs)
   app.use(correlation);
+
+  // Service-to-service paths are never served from outside. Runs before CORS so an OPTIONS
+  // preflight to them is refused too (cors() would otherwise answer 204 for any path), and
+  // matches the normalized full path so //, %2F, ../ and mixed case can't slip past.
+  // routes/index.ts checks again under its /marketing and /auth mounts.
+  app.use(blockPathPrefixes(["/api/v1/marketing/internal", "/api/v1/auth/internal"], { refuseUndecodable: false }));
 
   // Security middleware
   app.use(

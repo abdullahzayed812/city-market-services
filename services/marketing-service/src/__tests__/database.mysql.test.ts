@@ -4,10 +4,12 @@ import assert from "node:assert/strict";
 import { randomUUID } from "crypto";
 import * as net from "net";
 import * as mysql from "mysql2/promise";
-import { AppExperienceKey, AppExperienceMode, resolveAppExperience } from "@city-market/shared";
+import { AppExperienceKey, AppExperienceMode, AppExperienceRuleMode, resolveAppExperience } from "@city-market/shared";
 import { Database } from "@city-market/shared/node";
 import { applySchema, seedAppConfigs } from "../infrastructure/database/schema-tools";
 import { AppExperienceConfigRepository } from "../infrastructure/repositories/app-experience-config.repository";
+import { AppExperienceRuleRepository } from "../infrastructure/repositories/app-experience-rule.repository";
+import { NoCache } from "../infrastructure/cache/redis-cache";
 import { RedisCache } from "../infrastructure/cache/redis-cache";
 import { createApp } from "../app";
 import { startApp } from "./helpers/http";
@@ -127,6 +129,68 @@ describe("marketing_db on MySQL", { skip: !host && "set MARKETING_TEST_DB_HOST t
       assert.equal(r.effective.mode, AppExperienceMode.NORMAL);
       assert.equal(await repo.findByKey("ADMIN" as AppExperienceKey), null);
     } finally {
+      await db.close();
+    }
+  });
+
+  test("rule repository: only SCHEDULED rules of the app that haven't ended, exact instants in any session time zone", async () => {
+    await conn.query(`DELETE FROM app_experience_rules`);
+    const now = Date.parse("2031-06-01T10:00:00Z");
+    const by = randomUUID();
+    const ins = (id: string, app: string, mode: string, status: string, start: string, end: string | null, extra = "") =>
+      conn.query(
+        `INSERT INTO app_experience_rules (id, app_key, mode, status, starts_at, ends_at, created_by, updated_by${extra ? ", countdown_to, priority, title_en" : ""})
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?${extra ? ", ?, 7, 'Soon'" : ""})`,
+        [id, app, mode, status, start, end, by, by, ...(extra ? [extra] : [])],
+      );
+    // Literals in the session zone below: +00:00
+    await conn.query(`SET time_zone = '+00:00'`);
+    await ins("r-active", "CUSTOMER", "MAINTENANCE", "SCHEDULED", "2031-06-01 09:00:00", "2031-06-01 11:00:00");
+    await ins("r-future", "CUSTOMER", "COMING_SOON", "SCHEDULED", "2031-06-02 00:00:00", null, "2031-06-03 00:00:00");
+    await ins("r-ended", "CUSTOMER", "MAINTENANCE", "SCHEDULED", "2031-06-01 08:00:00", "2031-06-01 10:00:00");
+    await ins("r-cancelled", "CUSTOMER", "MAINTENANCE", "CANCELLED", "2031-06-01 09:00:00", null);
+    await ins("r-draft", "CUSTOMER", "ANNOUNCEMENT", "DRAFT", "2031-06-01 09:00:00", null);
+    await ins("r-other-app", "MERCHANT", "MAINTENANCE", "SCHEDULED", "2031-06-01 09:00:00", null);
+
+    // Read in a different session zone: the epoch values must not move
+    await conn.query(`SET time_zone = '+05:30'`);
+    const repo = new AppExperienceRuleRepository({ getPool: () => conn as any });
+    const rules = await repo.findLiveByAppKey(AppExperienceKey.CUSTOMER, now);
+    assert.deepEqual(rules.map((r) => r.id), ["r-active", "r-future"]);
+    assert.equal(rules[0].startsAt, Date.parse("2031-06-01T09:00:00Z"));
+    assert.equal(rules[0].endsAt, Date.parse("2031-06-01T11:00:00Z"));
+    assert.equal(rules[0].blockNewWork, true);
+    assert.equal(rules[1].endsAt, null);
+    assert.equal(rules[1].countdownTo, Date.parse("2031-06-03T00:00:00Z"));
+    assert.equal(rules[1].priority, 7);
+    assert.equal(rules[1].titleEn, "Soon");
+    assert.ok(!("createdBy" in rules[0]) && !("updatedBy" in rules[0]), "admin columns are not read");
+    await conn.query(`SET time_zone = '+00:00'`);
+  });
+
+  test("GET /public/app-config end to end on the real database", async () => {
+    const db = new Database({ ...dbConfig, database: dbName });
+    const ruleNow = Date.parse("2031-06-01T10:00:00Z");
+    const http = await startApp(createApp({ db, cache: new NoCache(), clock: () => ruleNow }));
+    try {
+      // An earlier test set CUSTOMER's Android minimum to 2.0.0: an older client must update
+      const old = await http.get("/public/app-config/CUSTOMER?platform=android&version=1.0.0");
+      assert.equal(old.body.data.effective.mode, AppExperienceMode.FORCE_UPDATE);
+      assert.equal(old.body.data.effective.forceUpdate.minVersion, "2.0.0");
+      assert.equal(old.body.data.effective.blockNewWork, false);
+      const r = await http.get("/public/app-config/CUSTOMER?platform=android&version=2.0.0");
+      assert.equal(r.status, 200);
+      assert.equal(r.body.data.effective.mode, AppExperienceMode.MAINTENANCE);
+      assert.equal(r.body.data.effective.ruleId, "r-active");
+      assert.equal(r.body.data.effective.endsAt, "2031-06-01T11:00:00.000Z");
+      assert.equal(r.body.data.upcoming[0].ruleId, "r-future");
+      assert.equal(r.body.data.upcoming[0].mode, AppExperienceRuleMode.COMING_SOON);
+      assert.equal(r.headers.get("cache-control"), "public, max-age=30");
+      const m = await http.get("/public/app-config/MERCHANT");
+      assert.equal(m.body.data.effective.ruleId, "r-other-app");
+      assert.equal((await http.get("/public/app-config/ADMIN")).status, 404);
+    } finally {
+      await http.close();
       await db.close();
     }
   });

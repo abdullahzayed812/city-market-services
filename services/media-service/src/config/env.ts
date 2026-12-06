@@ -32,7 +32,9 @@ export const config = ConfigLoader.load<{
   // when no private bucket exists. Never enable this in production.
   allowPublicBucketForSubmissions: { env: "SUBMISSION_ALLOW_PUBLIC_BUCKET", default: false },
   cdnUrl: { env: "CDN_URL", default: "https://pub-7511c1b2d5e34cdb8067140032d3eec0.r2.dev" },
-  jwtSecret: { env: "JWT_ACCESS_SECRET", required: true, sensitive: true },
+  // JWT verification keys (also read by the shared authenticate): strict secrets
+  jwtSecret: { env: "JWT_ACCESS_SECRET", secret: true, sensitive: true },
+  jwtServiceAccessSecret: { env: "JWT_SERVICE_ACCESS_SECRET", secret: true, sensitive: true },
   // Product-proposal photo rules (checked on the decoded content, not the file name / MIME)
   submissionImageFormats: { env: "SUBMISSION_IMAGE_FORMATS", default: "jpeg,png,webp" },
   submissionImageMinWidth: { env: "SUBMISSION_IMAGE_MIN_WIDTH", default: 800 },

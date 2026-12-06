@@ -93,10 +93,16 @@
     "db:reset:payment": "cd services/payment-service && npm run db:reset",
     "db:reset:marketing": "cd services/marketing-service && npm run db:reset --",
     "test:marketing": "cd services/marketing-service && npm test",
+    "test:gateway": "cd api-gateway && npm test",
+    "test:edge": "npm run build:marketing && bash nginx/tests/run-edge-tests.sh",
     "db:setup": "npm run db:create && npm run db:migrate && npm run db:seed",
     "docker:up": "docker-compose up -d",
     "docker:down": "docker-compose down",
-    "docker:logs": "docker-compose logs -f"
+    "docker:logs": "docker-compose logs -f",
+    "secrets:check": "npm run build:shared && node scripts/rotate-secrets.mjs --check",
+    "secrets:rotate": "npm run build:shared && node scripts/rotate-secrets.mjs --write",
+    "test:secrets": "npm run build:shared && node --test scripts/__tests__/rotate-secrets.test.mjs scripts/__tests__/dev-env.test.mjs",
+    "env:dev": "npm run build:shared && node scripts/dev-env.mjs"
   },
   "keywords": [
     "marketplace",

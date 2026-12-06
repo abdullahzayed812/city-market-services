@@ -1,5 +1,6 @@
 import { Database, Logger, rabbitMQBus } from "@city-market/shared/node";
-import { config } from "./config/env";
+import { config, marketingServiceAuthenticator } from "./config/env";
+import { createAuthPermissionVerifier } from "./infrastructure/http/auth-permission.verifier";
 import { createApp } from "./app";
 import { NoCache, RedisCache } from "./infrastructure/cache/redis-cache";
 
@@ -18,7 +19,17 @@ const start = async () => {
   // Reconnects on its own when RabbitMQ is not up yet; never throws here
   await rabbitMQBus.connect();
 
-  const app = createApp({ db, cache, healthCheckTimeoutMs: config.healthCheckTimeoutMs });
+  const app = createApp({
+    db,
+    cache,
+    healthCheckTimeoutMs: config.healthCheckTimeoutMs,
+    publicRateLimit: { max: config.publicRateLimitMax, windowMs: config.publicRateLimitWindowMs },
+    permissionVerifier: createAuthPermissionVerifier({
+      authServiceUrl: config.authServiceUrl,
+      timeoutMs: config.permissionCheckTimeoutMs,
+      tokens: marketingServiceAuthenticator,
+    }),
+  });
   const server = app.listen(config.port, () => {
     Logger.info(`Marketing Service running on port ${config.port}`);
   });

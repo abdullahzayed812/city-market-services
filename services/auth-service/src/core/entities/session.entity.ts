@@ -5,7 +5,9 @@ export type SessionRevokedReason =
   | "logout_all"
   | "reuse_detected"
   | "new_login_single_device"
-  | "expired_cleanup";
+  | "expired_cleanup"
+  // An ADMIN lost a permission: every session ends, so no old token keeps it (MEM P1-02)
+  | "permissions_revoked";
 
 export interface Session {
   id: string;

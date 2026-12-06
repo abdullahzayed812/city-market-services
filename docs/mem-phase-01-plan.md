@@ -114,6 +114,7 @@ Legend: **Seq** = must follow its dependencies. **Par** = can run in parallel wi
 - **Risks:** low. Rebuild `shared/dist` and the mobile apps' copies.
 
 ### P1-02: Admin permissions in auth-service
+- **Status:** implemented 2026-12-06, uncommitted. See `docs/mem-admin-permissions.md`. F-7 not folded in (documented there).
 - **Objective:** granular, backend-enforced admin permissions with an audit trail.
 - **Backend:** auth `schema.sql` (+2 tables), repository, `perms` claim at login/refresh, endpoints `GET /admin/permissions/me`, `GET /admin/users/:id/permissions`, `PUT /admin/users/:id/permissions {permissions[], reason}` (`requirePermission(ADMIN_PERMISSIONS_MANAGE)`, can't remove own `ADMIN_PERMISSIONS_MANAGE` if last holder), shared `requirePermission` middleware, seed grants all to the seed admin. Revoking any permission also revokes that admin's sessions (forces a re-login, which bounds the stale-claim window to the access-token lifetime). Fold in F-7.
 - **DB:** `admin_permissions`, `admin_permission_audit` (auth_db, reset).
@@ -143,6 +144,7 @@ Legend: **Seq** = must follow its dependencies. **Par** = can run in parallel wi
 - **Risks:** nginx location ordering mistakes. The curl matrix is the guard.
 
 ### P1-05: App Experience read path (public endpoint and cache)
+- **Status:** implemented 2026-12-06, uncommitted. API contract: `docs/mem-public-app-config.md`.
 - **Objective:** a fast, cacheable, correct public config endpoint.
 - **Backend:** repositories. `GET /public/app-config/:appKey?platform=&version=` mounted **before** `authenticate`. Response `{appKey, configVersion, serverTime, effective:{mode, blocking, blockNewWork, allowActiveWork, content?, forceUpdate?:{minVersion, storeUrl}}, announcement?, upcoming[], nextTransitionAt, maxStaleSeconds}`. ETag = hash of the resolved payload minus `serverTime`, `If-None-Match` → 304. `Cache-Control: public, max-age=30`. Redis `mem:appcfg:{key}` holds config + active/upcoming rules (not the per-version result), TTL `min(30 s, nextTransitionAt − now)`, deleted on write. Redis down → read DB (log warn). Unknown appKey → 404. Bad platform/version → treated as unknown (fail open), never 500.
 - **Deps:** P1-01, P1-03. **Par:** P1-04, P1-06.
@@ -151,6 +153,7 @@ Legend: **Seq** = must follow its dependencies. **Par** = can run in parallel wi
 - **Risks:** clock skew between hosts. Rely on NTP-synced server clocks; the resolver takes `now` once per request.
 
 ### P1-06: Admin App Control API and audit
+- **Prerequisite done 2026-12-06 (uncommitted):** cross-service permission verification (marketing-service → auth-service `POST /internal/admin-permissions/check`, live auth_db check, no cache; edge blocks for `/api/v1/auth/internal`). See `docs/mem-admin-permissions.md` §10. P1-06 itself not started.
 - **Objective:** permission-gated, audited admin writes.
 - **Backend:** `GET /admin/app-experience` (any of APP_CONTROL/APP_EMERGENCY), `PUT /admin/app-experience/:appKey` baseline (APP_CONTROL), `POST/PUT/DELETE /admin/app-experience/:appKey/rules[/:id]` (APP_CONTROL; DELETE = status CANCELLED), `POST /admin/app-experience/:appKey/emergency {mode, reason, blockNewWork}` and `DELETE …/emergency {reason}` (APP_EMERGENCY; reason ≥ 10 chars, mandatory), `GET /admin/app-experience/:appKey/preview?platform&version&at`, `GET /admin/audit?entityType&entityId`. Validation: semver, https store URLs, `ends_at > starts_at`, ar+en title/body required for blocking/announcement content, COMING_SOON countdown optional. `idempotency` middleware on writes. Audit row + `config_version++` + Redis delete + `APP_CONFIG_CHANGED` publish (after commit) on every change. ADMIN realtime (`ADMIN_DATA_CHANGED`) so other admin screens refresh.
 - **DB:** uses §2.2 tables.

@@ -15,5 +15,9 @@ export const config = ConfigLoader.load<{
   dbUser: { env: "DB_USER", required: true },
   dbPassword: { env: "DB_PASSWORD", required: true, sensitive: true },
   dbName: { env: "DB_NAME", default: "user_db" },
+  // JWT verification keys (read by the shared authenticate): strict secrets, so a missing,
+  // placeholder or weak key stops the service at startup
+  jwtAccessSecret: { env: "JWT_ACCESS_SECRET", secret: true, sensitive: true },
+  jwtServiceAccessSecret: { env: "JWT_SERVICE_ACCESS_SECRET", secret: true, sensitive: true },
   rabbitMQUrl: { env: "RABBITMQ_URL", default: "amqp://localhost" },
 });

@@ -2,6 +2,7 @@ import { SEED_DATA } from "@city-market/shared";
 import { Database } from "@city-market/shared/node";
 import bcrypt from "bcrypt";
 import { config } from "../../config/env";
+import { seedAdminPermissions } from "./seed-admin-permissions";
 
 const seedDb = async () => {
   const db = Database.getInstance({
@@ -149,6 +150,9 @@ const seedDb = async () => {
     }
 
     console.log("Users seeded successfully");
+
+    // MEM P1-02: the seed ADMIN gets every permission; nobody else gets any
+    await seedAdminPermissions(db);
   } catch (error) {
     console.error("Error seeding database:", error);
     throw error;

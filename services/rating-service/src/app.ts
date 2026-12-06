@@ -42,13 +42,15 @@ export const createApp = async () => {
 
   const ratingController = new RatingController(ratingService);
 
-  app.use(authenticate);
-
-  app.use("/", createRatingRoutes(ratingController));
-
+  // Liveness probe: static, no data, so it stays ahead of the global authenticate (behind it,
+  // it answered 401 and container health checks could never pass)
   app.get("/health", (req, res) => {
     res.json({ status: "healthy", service: "rating-service" });
   });
+
+  app.use(authenticate);
+
+  app.use("/", createRatingRoutes(ratingController));
 
   app.use(errorHandler);
 

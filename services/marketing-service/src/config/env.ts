@@ -14,10 +14,17 @@ export interface MarketingConfig {
   jwtAccessSecret: string;
   jwtServiceAccessSecret: string;
   authServiceTokenUrl: string;
+  // auth-service base URL (internal network): the admin permission check (P1-06 prerequisite)
+  authServiceUrl: string;
+  // Hard limit for one permission check, service-token fetch and retry included
+  permissionCheckTimeoutMs: number;
   marketingServiceClientId: string;
   marketingServiceClientSecret: string;
   // Timeout for each dependency check in /health/ready
   healthCheckTimeoutMs: number;
+  // Per-IP limit on /public/* (second line behind the edge's own per-IP limit)
+  publicRateLimitMax: number;
+  publicRateLimitWindowMs: number;
 }
 
 export const config = ConfigLoader.load<MarketingConfig>({
@@ -32,12 +39,16 @@ export const config = ConfigLoader.load<MarketingConfig>({
   rabbitMqUrl: { env: "RABBITMQ_URL", default: "amqp://localhost" },
   // The shared authenticate middleware reads these from process.env on each request; they
   // are required here so a missing secret stops the service at startup, not at the first call
-  jwtAccessSecret: { env: "JWT_ACCESS_SECRET", required: true, sensitive: true },
-  jwtServiceAccessSecret: { env: "JWT_SERVICE_ACCESS_SECRET", required: true, sensitive: true },
+  jwtAccessSecret: { env: "JWT_ACCESS_SECRET", secret: true, sensitive: true },
+  jwtServiceAccessSecret: { env: "JWT_SERVICE_ACCESS_SECRET", secret: true, sensitive: true },
   authServiceTokenUrl: { env: "AUTH_SERVICE_TOKEN_URL", default: "http://localhost:3001/oauth/token" },
+  authServiceUrl: { env: "AUTH_SERVICE_URL", default: "http://localhost:3001" },
+  permissionCheckTimeoutMs: { env: "PERMISSION_CHECK_TIMEOUT_MS", default: 2000 },
   marketingServiceClientId: { env: "MARKETING_SERVICE_CLIENT_ID", default: "marketing-service-id" },
-  marketingServiceClientSecret: { env: "MARKETING_SERVICE_CLIENT_SECRET", required: true, sensitive: true },
+  marketingServiceClientSecret: { env: "MARKETING_SERVICE_CLIENT_SECRET", secret: true, sensitive: true },
   healthCheckTimeoutMs: { env: "HEALTH_CHECK_TIMEOUT_MS", default: 2000 },
+  publicRateLimitMax: { env: "PUBLIC_RATE_LIMIT_MAX", default: 300 },
+  publicRateLimitWindowMs: { env: "PUBLIC_RATE_LIMIT_WINDOW_MS", default: 60000 },
 });
 
 // Service-to-service identity (client credentials → token with scope "marketing").

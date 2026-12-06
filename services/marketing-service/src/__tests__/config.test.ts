@@ -1,4 +1,4 @@
-import "./helpers/env";
+import { strongSecret } from "./helpers/env";
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import { runTs } from "./helpers/spawn";
@@ -7,10 +7,11 @@ const PRINT_CONFIG = "src/__tests__/helpers/print-config.ts";
 const REQUIRED = {
   DB_USER: "u",
   DB_PASSWORD: "p-db-secret",
-  JWT_ACCESS_SECRET: "a-secret",
-  JWT_SERVICE_ACCESS_SECRET: "s-secret",
-  MARKETING_SERVICE_CLIENT_SECRET: "m-secret",
+  JWT_ACCESS_SECRET: strongSecret(),
+  JWT_SERVICE_ACCESS_SECRET: strongSecret(),
+  MARKETING_SERVICE_CLIENT_SECRET: strongSecret(),
 };
+const SECRETS = ["JWT_ACCESS_SECRET", "JWT_SERVICE_ACCESS_SECRET", "MARKETING_SERVICE_CLIENT_SECRET"] as const;
 
 describe("marketing-service configuration", () => {
   test("loads with the required variables and sensible defaults", () => {
@@ -69,13 +70,47 @@ describe("marketing-service configuration", () => {
   });
 
   test("secret values are never printed when the config fails", () => {
-    const { out } = runTs(PRINT_CONFIG, [], { DB_USER: "u", DB_PASSWORD: "p-db-secret", JWT_ACCESS_SECRET: "a-secret" });
-    assert.doesNotMatch(out, /p-db-secret|a-secret/);
+    const { out } = runTs(PRINT_CONFIG, [], { DB_USER: "u", DB_PASSWORD: "p-db-secret", JWT_ACCESS_SECRET: REQUIRED.JWT_ACCESS_SECRET });
+    assert.doesNotMatch(out, /p-db-secret/);
+    assert.ok(!out.includes(REQUIRED.JWT_ACCESS_SECRET));
   });
 
   test("production refuses to start with a sensitive variable on its default", () => {
     // No sensitive variable here has a default, so production with all of them set starts
     const { code, out } = runTs(PRINT_CONFIG, [], { ...REQUIRED, NODE_ENV: "production" });
     assert.equal(code, 0, out);
+  });
+});
+
+describe("marketing-service secrets are strict (no fallback, no weak value)", () => {
+  test("an empty or whitespace-only secret stops startup", () => {
+    for (const name of SECRETS) {
+      for (const value of ["", "   "]) {
+        const { code, out } = runTs(PRINT_CONFIG, [], { ...REQUIRED, [name]: value });
+        assert.equal(code, 1, `${name}=${JSON.stringify(value)}`);
+        assert.match(out, new RegExp(`Missing required environment variables: ${name}`));
+      }
+    }
+  });
+
+  test("placeholder, known fallback, weak or shared values stop startup, and no value is printed", () => {
+    const cases: [string, string, RegExp][] = [
+      ["MARKETING_SERVICE_CLIENT_SECRET", "change_me_marketing_secret", /placeholder/],
+      ["MARKETING_SERVICE_CLIENT_SECRET", "marketing-service-secret", /known_public_value/],
+      ["MARKETING_SERVICE_CLIENT_SECRET", "REPLACE_WITH_GENERATED_SECRET", /placeholder/],
+      ["JWT_ACCESS_SECRET", "access_secret_key", /known_public_value/],
+      ["JWT_SERVICE_ACCESS_SECRET", strongSecret().slice(0, 20), /too_short/],
+      ["JWT_SERVICE_ACCESS_SECRET", "z".repeat(48), /low_entropy/],
+      ["MARKETING_SERVICE_CLIENT_SECRET", REQUIRED.JWT_SERVICE_ACCESS_SECRET, /shared_value/],
+      ["JWT_SERVICE_ACCESS_SECRET", REQUIRED.JWT_ACCESS_SECRET, /shared_value/],
+    ];
+    for (const [name, value, problem] of cases) {
+      const { code, out } = runTs(PRINT_CONFIG, [], { ...REQUIRED, [name]: value });
+      assert.equal(code, 1, `${name} should be rejected (${problem})`);
+      assert.match(out, /Unacceptable secret environment variables/);
+      assert.match(out, problem);
+      assert.ok(!out.includes(value), "the rejected value was printed");
+      for (const n of SECRETS) assert.ok(!out.includes(REQUIRED[n]), `${n} value was printed`);
+    }
   });
 });

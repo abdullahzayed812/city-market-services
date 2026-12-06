@@ -1,4 +1,4 @@
-import { UserRole } from "@city-market/shared";
+import { AdminPermission, UserRole } from "@city-market/shared";
 import { User } from "../entities/user.entity";
 import { SessionPlatform } from "../entities/session.entity";
 
@@ -31,4 +31,10 @@ export interface TokenPayload {
   email: string;
   role: UserRole;
   sessionId?: string;
+  /**
+   * ADMIN tokens only (absent for every other role): the permissions the ADMIN holds in
+   * auth_db when the token is issued, sorted by name. Read from the database at every login
+   * and refresh, never from the request or an older token.
+   */
+  perms?: AdminPermission[];
 }

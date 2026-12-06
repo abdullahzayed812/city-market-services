@@ -18,6 +18,6 @@ export const config = ConfigLoader.load<{
     dbPassword: { env: "DB_PASSWORD", required: true, sensitive: true },
     dbName: { env: "DB_NAME", default: "payment_db" },
     paymentServiceClientId: { env: "PAYMENT_SERVICE_CLIENT_ID", default: "payment-service-id" },
-    paymentServiceClientSecret: { env: "PAYMENT_SERVICE_CLIENT_SECRET", required: true, sensitive: true },
+    paymentServiceClientSecret: { env: "PAYMENT_SERVICE_CLIENT_SECRET", secret: true, sensitive: true },
     authServiceTokenUrl: { env: "AUTH_SERVICE_TOKEN_URL", default: "http://localhost:3001/oauth/token" },
 });

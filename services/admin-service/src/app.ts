@@ -33,14 +33,16 @@ export const createApp = () => {
   const adminService = new AdminService(serviceClient);
   const adminController = new AdminController(adminService);
 
+  // Liveness probe: static, no data, so it stays ahead of the global authenticate (behind it,
+  // it answered 401 and container health checks could never pass)
+  app.get("/health", (req, res) => {
+    res.json({ status: "healthy", service: "admin-service" });
+  });
+
   app.use(authenticate);
   app.use(adminChangePublisher((event) => rabbitMQBus.publish(event)));
 
   app.use("/", createAdminRoutes(adminController));
-
-  app.get("/health", (req, res) => {
-    res.json({ status: "healthy", service: "admin-service" });
-  });
 
   app.use(errorHandler);
 

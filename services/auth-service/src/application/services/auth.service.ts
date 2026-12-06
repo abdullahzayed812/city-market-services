@@ -1,8 +1,9 @@
-import { randomUUID, randomBytes, createHash } from "crypto";
+import { randomUUID, randomBytes, createHash, timingSafeEqual } from "crypto";
 import * as bcrypt from "bcrypt";
 import * as jwt from "jsonwebtoken";
 import { IUserRepository } from "../../core/interfaces/user.repository";
 import { ISessionRepository } from "../../core/interfaces/session.repository";
+import { IAdminPermissionRepository } from "../../core/interfaces/admin-permission.repository";
 import { RegisterDto, LoginDto, TokenPair, TokenPayload } from "../../core/dto/auth.dto";
 import { DeviceContext } from "../../core/dto/device-context.dto";
 import { Session, SessionSummary } from "../../core/entities/session.entity";
@@ -11,6 +12,28 @@ import { config } from "../../config/env";
 import { parseDurationMs } from "../../utils/duration";
 import { ValidationError, UnauthorizedError, ForbiddenError, UserRole } from "@city-market/shared";
 import { UserListFilter } from "../../core/interfaces/user.repository";
+
+const secretDigest = (value: string) => createHash("sha256").update(value, "utf8").digest();
+
+/**
+ * The client whose id and secret both match, or undefined. The secret is compared in constant
+ * time (fixed-length digests through timingSafeEqual), and every registered secret is compared
+ * whatever the id, so response timing reveals neither the secret nor which ids exist.
+ */
+export const findServiceClient = <C extends { clientId: string; clientSecret: string }>(
+  clients: readonly C[],
+  clientId: unknown,
+  clientSecret: unknown,
+): C | undefined => {
+  if (typeof clientId !== "string" || typeof clientSecret !== "string" || clientSecret === "") return undefined;
+  const given = secretDigest(clientSecret);
+  let match: C | undefined;
+  for (const client of clients) {
+    const secretMatches = timingSafeEqual(secretDigest(client.clientSecret), given);
+    if (secretMatches && client.clientId === clientId && !match) match = client;
+  }
+  return match;
+};
 
 function sha256Hex(value: string): string {
   return createHash("sha256").update(value).digest("hex");
@@ -30,6 +53,8 @@ export class AuthService {
   constructor(
     private userRepo: IUserRepository,
     private sessionRepo: ISessionRepository,
+    // ADMIN access tokens carry the permissions read from here at issue time (MEM P1-02)
+    private permissionRepo: Pick<IAdminPermissionRepository, "listActive">,
   ) {}
 
   // Roles anyone may sign up as: customers, merchants, couriers and delivery offices all
@@ -69,7 +94,7 @@ export class AuthService {
 
     const safeUser = stripPasswordHash(user);
     const { session, rawRefreshToken } = await this.createSession(safeUser, deviceCtx);
-    const accessToken = this.issueAccessToken(safeUser, session.id);
+    const accessToken = await this.issueAccessToken(safeUser, session.id);
     return { accessToken, refreshToken: rawRefreshToken, user: safeUser };
   }
 
@@ -93,7 +118,7 @@ export class AuthService {
 
     const safeUser = stripPasswordHash(user);
     const { session, rawRefreshToken } = await this.createSession(safeUser, deviceCtx);
-    const accessToken = this.issueAccessToken(safeUser, session.id);
+    const accessToken = await this.issueAccessToken(safeUser, session.id);
     return { accessToken, refreshToken: rawRefreshToken, user: safeUser };
   }
 
@@ -139,7 +164,7 @@ export class AuthService {
       ipAddress: deviceCtx.ipAddress ?? session.ipAddress ?? null,
     });
 
-    const accessToken = this.issueAccessToken(user, session.id);
+    const accessToken = await this.issueAccessToken(user, session.id);
     return { accessToken, refreshToken: rawRefreshToken, user };
   }
 
@@ -195,9 +220,7 @@ export class AuthService {
     clientId: string,
     clientSecret: string,
   ): Promise<{ access_token: string; token_type: string; expires_in: number }> {
-    const serviceClient = config.registeredServiceClients.find(
-      (client) => client.clientId === clientId && client.clientSecret === clientSecret,
-    );
+    const serviceClient = findServiceClient(config.registeredServiceClients, clientId, clientSecret);
 
     if (!serviceClient) {
       throw new UnauthorizedError("invalid_client_credentials");
@@ -270,13 +293,17 @@ export class AuthService {
     return { session, rawRefreshToken };
   }
 
-  private issueAccessToken(user: Omit<User, "passwordHash">, sessionId: string): string {
+  private async issueAccessToken(user: Omit<User, "passwordHash">, sessionId: string): Promise<string> {
     const payload: TokenPayload = {
       userId: user.id,
       email: user.email,
       role: user.role,
       sessionId,
     };
+    // Only ADMINs get the claim, always from auth_db (a failed read fails the login/refresh)
+    if (user.role === UserRole.ADMIN) {
+      payload.perms = [...(await this.permissionRepo.listActive(user.id))].sort();
+    }
     return jwt.sign(payload, config.jwtAccessSecret as any, {
       expiresIn: config.jwtAccessExpiry,
     } as any);

@@ -26,7 +26,7 @@
     "watch": "tsc --watch",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.test.json --noEmit",
     "test:build": "rm -rf build/test && tsc -p tsconfig.test.json",
-    "test": "npm run test:build && node --test build/test/utils/app-experience/__tests__/*.test.js",
+    "test": "npm run test:build && node --test build/test/utils/app-experience/__tests__/*.test.js build/test/node/utils/__tests__/*.test.js build/test/node/middlewares/__tests__/*.test.js build/test/node/__tests__/*.test.js",
     "test:tz": "npm run test:build && for tz in UTC America/St_Johns Asia/Kathmandu Pacific/Kiritimati; do echo \"TZ=$tz\"; TZ=$tz node --test build/test/utils/app-experience/__tests__/*.test.js || exit 1; done"
   },
   "devDependencies": {

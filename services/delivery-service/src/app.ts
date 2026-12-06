@@ -123,6 +123,12 @@ export const createApp = () => {
     next();
   });
 
+  // Liveness probe: static, no data, so it stays ahead of the global authenticate (behind it,
+  // it answered 401 and container health checks could never pass)
+  app.get("/health", (req, res) => {
+    res.json({ status: "healthy", service: "delivery-service" });
+  });
+
   app.use(authenticate);
 
   const feeTierService = new DeliveryFeeTierService(feeTierRepo);
@@ -132,10 +138,6 @@ export const createApp = () => {
   app.use("/courier-settlements", createCourierSettlementRoutes(settlementController));
   app.use("/office-settlements", createDeliveryOfficeSettlementRoutes(officeSettlementController));
   app.use("/delivery-fee-tiers", createDeliveryFeeTierRoutes(feeTierController));
-
-  app.get("/health", (req, res) => {
-    res.json({ status: "healthy", service: "delivery-service" });
-  });
 
   app.use(errorHandler);
 

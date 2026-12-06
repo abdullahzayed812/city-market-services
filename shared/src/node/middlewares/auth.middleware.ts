@@ -2,6 +2,16 @@ import { Request, Response, NextFunction } from "express";
 import jwt from "jsonwebtoken";
 import { UnauthorizedError } from "../../utils/errors.js";
 import { UserRole } from "../../enums/roles.js";
+import { secretProblem } from "../utils/secret-validation.js";
+
+// Services declare both JWT secrets as `secret` in their ConfigLoader schema, so a bad value
+// stops them at startup. This is a backstop: never verify with a missing or weak key.
+const verificationKey = (name: "JWT_SERVICE_ACCESS_SECRET" | "JWT_ACCESS_SECRET"): string => {
+  const value = process.env[name];
+  const problem = secretProblem(value);
+  if (problem) throw new Error(`${name} is not configured correctly (${problem})`);
+  return value as string;
+};
 
 export interface AuthenticatedRequest extends Request {
   user?: {
@@ -9,6 +19,11 @@ export interface AuthenticatedRequest extends Request {
     role: UserRole;
     email?: string;
     sessionId?: string;
+    /**
+     * The raw `perms` claim (ADMIN tokens only), unvalidated. Never read it directly:
+     * requirePermission() validates it and checks it against auth_db.
+     */
+    perms?: unknown;
   };
   service?: {
     clientId: string;
@@ -22,6 +37,8 @@ export interface UserTokenPayload {
   email: string;
   role: UserRole;
   sessionId?: string;
+  /** ADMIN tokens only: permissions held when the token was issued (see permission.middleware). */
+  perms?: string[];
   iat?: number;
   exp?: number;
 }
@@ -36,10 +53,19 @@ export interface ServiceTokenPayload {
   exp?: number;
 }
 
+/**
+ * The raw bearer token of a request, read exactly as `authenticate` reads it, or undefined.
+ * Anything that needs "the token authenticate verified" (requirePermission forwarding it to
+ * auth-service) must use this, so both always see the same string.
+ */
+export const bearerToken = (req: Pick<Request, "headers">): string | undefined => {
+  const token = req.headers.authorization?.replace("Bearer ", "").trim();
+  return token ? token : undefined;
+};
+
 export const authenticate = (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
   try {
-    const authHeader = req.headers.authorization;
-    const token = authHeader?.replace("Bearer ", "").trim();
+    const token = bearerToken(req);
     if (!token) {
       throw new UnauthorizedError("No token provided");
     }
@@ -53,11 +79,7 @@ export const authenticate = (req: AuthenticatedRequest, res: Response, next: Nex
     const isUserToken = decoded.userId && decoded.role;
 
     if (isServiceToken) {
-      const serviceSecret = process.env.JWT_SERVICE_ACCESS_SECRET;
-      if (!serviceSecret) {
-        throw new Error("JWT_SERVICE_ACCESS_SECRET is not configured");
-      }
-      const servicePayload = jwt.verify(token, serviceSecret) as ServiceTokenPayload;
+      const servicePayload = jwt.verify(token, verificationKey("JWT_SERVICE_ACCESS_SECRET")) as ServiceTokenPayload;
 
       req.service = {
         clientId: servicePayload.sub,
@@ -66,18 +88,14 @@ export const authenticate = (req: AuthenticatedRequest, res: Response, next: Nex
 
       req.authType = "service";
     } else if (isUserToken) {
-      const userSecret = process.env.JWT_ACCESS_SECRET;
-      if (!userSecret) {
-        throw new Error("JWT_ACCESS_SECRET is not configured");
-      }
-
-      const userPayload = jwt.verify(token, userSecret) as UserTokenPayload;
+      const userPayload = jwt.verify(token, verificationKey("JWT_ACCESS_SECRET")) as UserTokenPayload;
 
       req.user = {
         userId: userPayload.userId,
         role: userPayload.role,
         email: userPayload.email,
         sessionId: userPayload.sessionId,
+        ...(userPayload.perms !== undefined ? { perms: userPayload.perms } : {}),
       };
 
       req.authType = "user";

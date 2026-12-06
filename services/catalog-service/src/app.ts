@@ -76,16 +76,18 @@ export const createApp = () => {
     orderStockReleaseConsumer.handle(event),
   );
 
+  // Liveness probe: static, no data, so it stays ahead of the global authenticate (behind it,
+  // it answered 401 and container health checks could never pass)
+  app.get("/health", (req, res) => {
+    res.json({ status: "healthy", service: "catalog-service" });
+  });
+
   app.use(authenticate);
 
   app.use("/", createVendorProductRoutes(vendorProductController));
   app.use("/", createCategoryRoutes(categoryController));
   app.use("/", createGlobalProductRoutes(globalProductController));
   app.use("/", createProductSubmissionRoutes(new ProductSubmissionController(productSubmissionService)));
-
-  app.get("/health", (req, res) => {
-    res.json({ status: "healthy", service: "catalog-service" });
-  });
 
   app.use(errorHandler);
 

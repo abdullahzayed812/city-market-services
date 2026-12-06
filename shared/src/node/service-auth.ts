@@ -67,6 +67,21 @@ export class ServiceAuthenticator {
     }
   }
 
+  /**
+   * Drops the cached token so the next getServiceToken() fetches a new one. Call it when a
+   * service answered 401 to this token (e.g. after secret rotation), then retry once. With
+   * `token`, only that exact token is dropped: a newer one fetched meanwhile is kept.
+   */
+  public invalidate(token?: string): void {
+    if (token !== undefined && token !== this.token) return;
+    this.token = null;
+    this.expiryTime = 0;
+    if (this.refreshTimeout) {
+      clearTimeout(this.refreshTimeout);
+      this.refreshTimeout = null;
+    }
+  }
+
   public async getServiceToken(): Promise<string> {
     const now = Date.now();
 

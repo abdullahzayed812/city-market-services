@@ -24,6 +24,10 @@ export const config = ConfigLoader.load<{
   dbUser: { env: "DB_USER", required: true },
   dbPassword: { env: "DB_PASSWORD", required: true, sensitive: true },
   dbName: { env: "DB_NAME", default: "admin_db" },
+  // JWT verification keys (read by the shared authenticate): strict secrets, so a missing,
+  // placeholder or weak key stops the service at startup
+  jwtAccessSecret: { env: "JWT_ACCESS_SECRET", secret: true, sensitive: true },
+  jwtServiceAccessSecret: { env: "JWT_SERVICE_ACCESS_SECRET", secret: true, sensitive: true },
   orderServiceUrl: { env: "ORDER_SERVICE_URL", default: "http://localhost:3005" },
   vendorServiceUrl: { env: "VENDOR_SERVICE_URL", default: "http://localhost:3003" },
   deliveryServiceUrl: { env: "DELIVERY_SERVICE_URL", default: "http://localhost:3006" },
@@ -32,7 +36,7 @@ export const config = ConfigLoader.load<{
   catalogServiceUrl: { env: "CATALOG_SERVICE_URL", default: "http://localhost:3004" },
   ratingServiceUrl: { env: "RATING_SERVICE_URL", default: "http://localhost:3010" },
   adminServiceClientId: { env: "ADMIN_SERVICE_CLIENT_ID", default: "admin-service-id" },
-  adminServiceClientSecret: { env: "ADMIN_SERVICE_CLIENT_SECRET", required: true, sensitive: true },
+  adminServiceClientSecret: { env: "ADMIN_SERVICE_CLIENT_SECRET", secret: true, sensitive: true },
   authServiceTokenUrl: { env: "AUTH_SERVICE_TOKEN_URL", default: "http://localhost:3001/oauth/token" },
 });
 

@@ -23,3 +23,22 @@ export const adminOrServices = (...serviceScopes: string[]) => {
     next();
   };
 };
+
+/**
+ * Use after `authenticate`. Only a service token whose client id AND scope both match one
+ * registered client exactly. User tokens (any role, ADMIN included) and every other service
+ * are refused with 403; no token → 401. The id is the registered one from config (default
+ * "<name>-service-id"), so it can't be chosen by the caller: auth-service signs both claims.
+ */
+export const requireServiceClient = (client: { clientId: string; scope: string }) => {
+  if (!client.clientId || !client.scope) throw new Error("requireServiceClient needs a client id and a scope");
+  return (req: AuthenticatedRequest, _res: Response, next: NextFunction) => {
+    if (req.authType !== "service" || !req.service) {
+      return req.user ? next(new ForbiddenError("insufficient_permissions")) : next(new UnauthorizedError("unauthorized"));
+    }
+    if (req.service.clientId !== client.clientId || req.service.scope !== client.scope) {
+      return next(new ForbiddenError("insufficient_permissions"));
+    }
+    next();
+  };
+};

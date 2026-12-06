@@ -122,11 +122,12 @@ describe("middleware chain", () => {
       assert.equal(authed.body.message, "route_not_found");
     }));
 
-  test("no public, admin or internal marketing routes exist yet (P1-03 is health only)", () =>
-    run(fakeDb("up"), fakeCache("up"), async ({ get }) => {
-      const token = { authorization: `Bearer ${userToken("ADMIN")}` };
-      for (const path of ["/public/app-config/CUSTOMER", "/internal/app-availability/CUSTOMER", "/admin/audit"]) {
-        assert.equal((await get(path, token)).status, 404, path);
-      }
+  test("the only business endpoint is the public app config (P1-05); no admin endpoints yet", () =>
+    run(fakeDb("down"), fakeCache("up"), async ({ get }) => {
+      const admin = { authorization: `Bearer ${userToken("ADMIN")}` };
+      // Routed (the database is down here, so it answers 503 rather than 404)
+      assert.equal((await get("/public/app-config/CUSTOMER")).status, 503);
+      assert.equal((await get("/admin/audit", admin)).status, 404);
+      assert.equal((await get("/admin/app-experience", admin)).status, 404);
     }));
 });

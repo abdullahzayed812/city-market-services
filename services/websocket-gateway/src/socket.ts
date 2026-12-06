@@ -3,8 +3,10 @@ import * as jwt from "jsonwebtoken";
 import axios from "axios";
 import { UserRole } from "@city-market/shared";
 import { Logger } from "@city-market/shared/node";
+import { config } from "./config/env";
 
-const JWT_SECRET = process.env.JWT_ACCESS_SECRET || "access_secret_key";
+// Validated at startup by config/env (strict secret, no fallback)
+const JWT_SECRET = config.jwtAccessSecret;
 const VENDOR_SERVICE_URL = process.env.VENDOR_SERVICE_URL || "http://localhost:3003";
 const DELIVERY_SERVICE_URL = process.env.DELIVERY_SERVICE_URL || "http://localhost:3006";
 
@@ -28,7 +30,8 @@ export const setupSocketServer = (io: Server) => {
       socket.data.user = decoded;
       next();
     } catch (err: any) {
-      console.error("[WS Auth] verify failed:", err.message, "| secret used:", JWT_SECRET.slice(0, 8) + "...", "| token prefix:", (token as string).slice(0, 20));
+      // Never log the key or the token, not even a fragment
+      Logger.warn(`[WS Auth] token rejected: ${err?.name ?? "Error"}`);
       next(new Error("Authentication error: Invalid token"));
     }
   });
