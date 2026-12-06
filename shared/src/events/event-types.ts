@@ -53,6 +53,8 @@ export enum EventType {
   // A notification was stored / marked read; delivered to that user's sockets only
   NOTIFICATION_CREATED = "NOTIFICATION_CREATED",
   NOTIFICATION_READ = "NOTIFICATION_READ",
+  // An app's App Experience config or rules changed (marketing-service); payload { appKey, configVersion }
+  APP_CONFIG_CHANGED = "APP_CONFIG_CHANGED",
 
   // SLA Timer Events
   SLA_TIMER_STARTED = "SLA_TIMER_STARTED",
