@@ -266,6 +266,7 @@
   "too_many_uploads": "Too many uploads. Wait a few minutes and try again.",
   "revision_required": "Reload the proposal and try again.",
   "invalid_status": "Unknown status filter.",
+  "invalid_user_status": "Status must be active or inactive.",
   "global_product_id_required": "Choose the catalog product to link.",
   "vendor_product_already_exists": "This store already sells this product.",
   "invalid_upload": "The upload could not be read. Send one image file.",

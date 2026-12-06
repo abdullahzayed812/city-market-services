@@ -26,14 +26,9 @@ import { readCsv } from "./lib/csv";
 const DATA_DIR = path.resolve(__dirname, "../data/generated");
 const REQUEST_DELAY_MS = Number(process.env.SEED_REQUEST_DELAY_MS || 150);
 
-// SECURITY FINDING (out of scope to fix here, flagged in the implementation report):
-// auth.routes.ts registers PATCH /users/:id/status with NO `authenticate` middleware
-// at all (unlike /logout, /logout-all, /sessions on the same router) - it is callable
-// by anyone who knows a user id, not just admins. This script relies on that same
-// endpoint purely to deactivate its OWN load-test-generated accounts; it does not
-// exploit it against anything else. Recommend the team add an auth+ADMIN guard to
-// this route independent of anything in load-tests/.
-async function deactivateUsers(client: ReturnType<typeof createApiClient>, csvFile: string, label: string) {
+// PATCH /auth/users/:id/status requires an ADMIN token (or admin-service's service token),
+// so accounts are deactivated as the seed ADMIN account, the same one seed.ts logs in as.
+async function deactivateUsers(client: ReturnType<typeof createApiClient>, adminToken: string, csvFile: string, label: string) {
   const rows = readCsv(path.join(DATA_DIR, csvFile));
   if (!rows.length) {
     console.log(`-- ${label}: nothing to clean up (${csvFile} not found or empty) --`);
@@ -45,7 +40,7 @@ async function deactivateUsers(client: ReturnType<typeof createApiClient>, csvFi
   for (const row of rows) {
     try {
       await withRetry(
-        () => client.patch(`/auth/users/${row.userId}/status`, { status: "inactive" }),
+        () => client.patch(`/auth/users/${row.userId}/status`, { status: "inactive" }, authHeader(adminToken)),
         `PATCH /auth/users/${row.userId}/status`,
       );
       ok++;
@@ -111,9 +106,10 @@ async function main() {
   const client = createApiClient();
 
   await deleteVendorProducts(client);
-  await deactivateUsers(client, "customers.csv", "customer");
-  await deactivateUsers(client, "vendors.csv", "vendor");
-  await deactivateUsers(client, "couriers.csv", "courier");
+  const admin = await loginAccount(client, env.adminEmail, process.env.ADMIN_PASSWORD || env.seedAccountsPassword);
+  await deactivateUsers(client, admin.accessToken, "customers.csv", "customer");
+  await deactivateUsers(client, admin.accessToken, "vendors.csv", "vendor");
+  await deactivateUsers(client, admin.accessToken, "couriers.csv", "courier");
 
   console.log("\nDone. delivery-managers.csv was left untouched (those are pre-existing repo seed accounts, not load-test-generated).");
 }

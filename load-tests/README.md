@@ -449,11 +449,9 @@ Discovered directly while building and validating this suite - not guesses:
   it directly in that deployment (its own comment says so). If you're running
   the dockerized stack, `-e local-nginx` (port 80) is your only option; `-e local`
   (port 3000) requires running `api-gateway` separately via `npm run dev:gateway`.
-- **`PATCH /auth/users/:id/status` has no auth middleware at all** (unlike
-  `/logout`, `/sessions` on the same router) - callable by anyone who knows a
-  user id. `cleanup.ts` uses this endpoint for its own legitimate purpose
-  (deactivating load-test-generated accounts) but does not exploit it beyond
-  that. Recommend the team add an auth+ADMIN guard to this route.
+- **`PATCH /auth/users/:id/status` requires an ADMIN token** (fixed 2026-12-06;
+  it used to have no auth). `cleanup.ts` logs in as `ADMIN_EMAIL` (password
+  `ADMIN_PASSWORD`, else the seed password) to deactivate its own accounts.
 - **`EventType.ORDER_CREATED` is dead code.** `OrderPublisher.publishOrderCreated()`
   exists and `notification-service` subscribes to it, but grepping the entire
   `order-service` source finds zero callers of that method - it never actually

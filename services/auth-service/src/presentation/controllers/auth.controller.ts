@@ -199,11 +199,20 @@ export class AuthController {
     }
   };
 
-  updateUserStatus = async (req: Request, res: Response, next: NextFunction) => {
+  updateUserStatus = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
       const { id } = req.params;
-      const { status } = req.body;
+      // Case-insensitive: the admin apps send the shared UserStatus enum (ACTIVE / INACTIVE).
+      // Anything other than "active" used to deactivate the account, so even "ACTIVE" locked a user out.
+      const status = typeof req.body?.status === "string" ? req.body.status.toLowerCase() : undefined;
+      if (status !== "active" && status !== "inactive") throw new ValidationError("invalid_user_status");
       await this.authService.updateUserStatus(id, status);
+      Logger.info("User status changed", {
+        userId: id,
+        status,
+        actorUserId: req.user?.userId ?? req.header("x-user-id"),
+        viaService: req.service?.clientId,
+      });
       res.json(ApiResponse.success(null, "user_status_updated_successfully"));
     } catch (error) {
       next(error);

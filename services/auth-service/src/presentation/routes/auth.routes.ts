@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { AuthController } from "../controllers/auth.controller";
 import { authenticate } from "@city-market/shared/node";
+import { adminOrServices } from "../middlewares/admin-access";
 
 export const createAuthRoutes = (controller: AuthController): Router => {
   const router = Router();
@@ -14,10 +15,11 @@ export const createAuthRoutes = (controller: AuthController): Router => {
   router.post("/logout", authenticate, controller.logout);
   router.post("/logout-all", authenticate, controller.logoutAll);
   router.get("/sessions", authenticate, controller.sessions);
-  router.get("/users", controller.getUsers);
-  router.get("/users/count", controller.getUsersCount);
-  router.get("/users/:id", controller.getUserById);
-  router.patch("/users/:id/status", controller.updateUserStatus);
+  // Account directory: ADMIN users, or the named internal services (see admin-access.ts)
+  router.get("/users", authenticate, adminOrServices("admin", "notification"), controller.getUsers);
+  router.get("/users/count", authenticate, adminOrServices("admin"), controller.getUsersCount);
+  router.get("/users/:id", authenticate, adminOrServices("admin", "delivery"), controller.getUserById);
+  router.patch("/users/:id/status", authenticate, adminOrServices("admin"), controller.updateUserStatus);
   router.post("/oauth/token", controller.issueServiceToken); // New route for service tokens
 
   return router;
