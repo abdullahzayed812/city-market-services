@@ -142,6 +142,20 @@ const memoryCache = () => {
       return true;
     },
     del: async (key: string) => store.delete(key),
+    // Same contract as RedisCache's Lua scripts: refuse a value older than the key's fence
+    fences: new Map<string, number>(),
+    setVersioned: async (key: string, value: unknown, ttl: number, version: number) => {
+      if (c.down) return false;
+      if ((c.fences.get(key) ?? -Infinity) > version) return false;
+      store.set(key, { value: JSON.stringify(value), ttl });
+      return true;
+    },
+    fenceAndDelete: async (key: string, version: number, _fenceTtl?: number) => {
+      if (c.down) return false;
+      c.fences.set(key, Math.max(c.fences.get(key) ?? -Infinity, version));
+      store.delete(key);
+      return true;
+    },
     ping: async () => {},
     readThrough: async <T>(_k: string, _t: number, loader: () => Promise<T>) => loader(),
     close: async () => {},

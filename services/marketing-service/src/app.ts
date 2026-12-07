@@ -1,4 +1,5 @@
-import express, { Express } from "express";
+import express, { Express, NextFunction, Request, Response } from "express";
+import { AppError } from "@city-market/shared";
 import cors from "cors";
 import { authenticate, correlation, errorHandler, IDatabase, PermissionVerifier } from "@city-market/shared/node";
 import { ICache } from "./core/interfaces/cache";
@@ -15,6 +16,11 @@ import { AppExperienceRuleRepository } from "./infrastructure/repositories/app-e
 import { PublicAppConfigService } from "./application/services/public-app-config.service";
 import { PublicAppConfigController } from "./presentation/controllers/public-app-config.controller";
 import { PublicRateLimitOptions } from "./presentation/middlewares/public-rate-limit.middleware";
+import { IAppExperienceAdminRepository } from "./core/interfaces/app-experience-admin.repository";
+import { AppExperienceAdminRepository } from "./infrastructure/repositories/app-experience-admin.repository";
+import { AppExperienceAdminService } from "./application/services/app-experience-admin.service";
+import { AppExperienceAdminController } from "./presentation/controllers/app-experience-admin.controller";
+import { EventBus } from "./infrastructure/messaging/marketing-event.publisher";
 
 export interface AppDependencies {
   db: Pick<IDatabase, "getPool">;
@@ -29,15 +35,26 @@ export interface AppDependencies {
   permissionVerifier?: PermissionVerifier;
   /** Tests only: a fake clock (epoch ms) and repositories. Defaults: Date.now and MySQL. */
   clock?: () => number;
-  repositories?: { configs: IAppExperienceConfigRepository; rules: IAppExperienceRuleRepository };
+  repositories?: { configs: IAppExperienceConfigRepository; rules: IAppExperienceRuleRepository; admin?: IAppExperienceAdminRepository };
+  /** RabbitMQ (server.ts passes the shared bus). Without it no change events are published. */
+  events?: EventBus;
+  /** Tests only: delay of the second snapshot delete after an admin write (default 1000 ms). */
+  secondInvalidationDelayMs?: number;
   /** Tests and test fixtures only: handlers behind each category's guard. Never set in server.ts. */
   extraRoutes?: ExtraRoutes;
 }
 
 // The service's HTTP surface: health, then the three route categories, each with its own
-// guard (see route-categories.ts). /public serves the app config (P1-05); the admin and
-// internal endpoints are added by later Phase 01 tasks.
+// guard (see route-categories.ts). /public serves the app config (P1-05), /admin the App
+// Experience admin API (P1-06); the internal endpoints are added by later Phase 01 tasks.
 export const DEFAULT_PUBLIC_RATE_LIMIT = { max: 300, windowMs: 60_000 };
+
+// express.json() failures are client errors, not 500s: malformed JSON → 400, too large → 413
+const bodyParserErrors = (err: any, _req: Request, _res: Response, next: NextFunction) => {
+  if (err?.type === "entity.parse.failed") return next(new AppError(400, "invalid_json"));
+  if (err?.type === "entity.too.large") return next(new AppError(413, "payload_too_large"));
+  next(err);
+};
 
 const unconfiguredVerifier: PermissionVerifier = async () => {
   throw new Error("permission verifier not configured");
@@ -51,6 +68,8 @@ export const createApp = ({
   clock = Date.now,
   repositories,
   permissionVerifier = unconfiguredVerifier,
+  events,
+  secondInvalidationDelayMs,
   extraRoutes = {},
 }: AppDependencies): Express => {
   const app = express();
@@ -80,12 +99,21 @@ export const createApp = ({
   const repos = repositories ?? { configs: new AppExperienceConfigRepository(db), rules: new AppExperienceRuleRepository(db) };
   const appConfig = new PublicAppConfigController(new PublicAppConfigService({ ...repos, cache, clock }));
   app.use("/public", createPublicRoutes({ appConfig, rateLimit: { ...publicRateLimit, clock } }, extraRoutes.public));
-  app.use("/admin", createAdminRoutes(permissionVerifier, extraRoutes.admin));
+  const adminService = new AppExperienceAdminService({
+    repo: repos.admin ?? new AppExperienceAdminRepository(db),
+    liveRules: repos.rules,
+    cache,
+    events,
+    clock,
+    secondInvalidationDelayMs,
+  });
+  app.use("/admin", createAdminRoutes(permissionVerifier, new AppExperienceAdminController(adminService), extraRoutes.admin));
   app.use("/internal", createInternalRoutes(permissionVerifier, extraRoutes.internal));
 
   // Everything below requires a user or service token
   app.use(authenticate);
   app.use(notFound);
+  app.use(bodyParserErrors);
   app.use(errorHandler);
 
   return app;

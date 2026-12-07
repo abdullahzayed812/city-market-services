@@ -20,6 +20,8 @@ export const fakeCache = (behavior: "up" | "down" | "disabled" = "up"): ICache =
   getJson: async () => null,
   setJson: async () => behavior === "up",
   del: async () => behavior === "up",
+  setVersioned: async () => behavior === "up",
+  fenceAndDelete: async () => behavior === "up",
   ping: async () => {
     if (behavior === "down") throw new Error("Connection is closed.");
   },

@@ -30,6 +30,14 @@ export const SNAPSHOT_TTL_SECONDS = 30;
 export const appConfigSnapshotKey = (appKey: AppExperienceKey) => `appcfg:v1:${appKey}`;
 
 /**
+ * Lifetime of an app's version fence (mem:appcfg:v1:{appKey}:fence), renewed by every admin
+ * write. Far longer than any request, so a delayed snapshot write is always judged against
+ * it; short enough that the fence clears itself after a database reset (config_version
+ * starting again at 1), which until then only costs cache hits, never correctness.
+ */
+export const SNAPSHOT_FENCE_TTL_SECONDS = 60 * 60;
+
+/**
  * Exactly what resolution needs, and nothing an admin wrote for other admins: no emergency
  * reason, no set-by / updated-by, no rule status history. Rule instants are epoch ms.
  */
@@ -120,12 +128,17 @@ export class PublicAppConfigService {
 
     let snapshot: AppConfigSnapshot;
     try {
-      const [config, rules] = await Promise.all([this.deps.configs.findByKey(appKey), this.deps.rules.findLiveByAppKey(appKey, now)]);
+      // Config first, rules second (not in parallel): every write bumps config_version in the
+      // same transaction as its change, so rules read after the config row are at least as new
+      // as its version. The snapshot's version label is then never NEWER than its data, which
+      // is what lets the version fence (setVersioned) refuse every stale snapshot.
+      const config = await this.deps.configs.findByKey(appKey);
       if (!config) {
         // A valid key without its baseline row: the seed is missing. Never guess a mode.
         Logger.error(`[marketing] app_experience_configs has no row for ${appKey}; run the marketing seed`);
         throw new AppConfigUnavailableError();
       }
+      const rules = await this.deps.rules.findLiveByAppKey(appKey, now);
       snapshot = {
         v: 1,
         config: {
@@ -168,7 +181,9 @@ export class PublicAppConfigService {
       throw new AppConfigUnavailableError();
     }
 
-    await this.deps.cache.setJson(key, snapshot, SNAPSHOT_TTL_SECONDS);
+    // Refused when an admin write has committed a newer version since these rows were read
+    // (the snapshot is still used for this one request, which started before that commit)
+    await this.deps.cache.setVersioned(key, snapshot, SNAPSHOT_TTL_SECONDS, snapshot.config.configVersion);
     return snapshot;
   }
 }

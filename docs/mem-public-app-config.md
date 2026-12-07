@@ -150,7 +150,10 @@ Internal error details (database hosts, driver messages) are logged, never retur
 - Redis key `mem:appcfg:v1:{appKey}` holds a snapshot of the raw rows the resolver needs:
   the baseline (versions, store links, emergency mode and flag, `configVersion`) and the
   SCHEDULED rules that have not ended. Never a resolved answer, and no admin-only data.
-  TTL 30 s. Admin writes (P1-06) delete it.
+  TTL 30 s. Admin writes (P1-06) delete it after their commit (only the affected app's key)
+  and raise the app's version fence (`mem:appcfg:v1:{appKey}:fence`). A snapshot is stored
+  only if no newer version is fenced (atomic), so a read that loaded rows before a commit
+  can't store them after it. The config row is read before the rules for the same reason.
 - The answer is computed on every request from the snapshot and the current time. An ended
   maintenance or emergency rule is therefore never served from a cache, and a rule
   starting at T applies from T with no write.
@@ -248,8 +251,8 @@ curl -s '…/public/app-config/CUSTOMER?platform=windows'   # 400 {"success":fal
 - Without Redis, every request reads MySQL (2 indexed queries). The edge rate limit is the
   bound.
 - After an admin write, HTTP caches may serve the old answer for up to 30 s (`max-age`). The
-  server-side snapshot is deleted on write by P1-06, but until P1-06 lands, the snapshot
-  lifetime (30 s) bounds it too.
+  server-side snapshot is deleted after every admin write (P1-06, `docs/mem-admin-app-experience.md` §8);
+  if that delete fails, the snapshot's own 30 s TTL bounds the lag.
 - The service rate limiter is per instance and in memory. Several replicas each allow the
   full limit.
 - There is no last-known-good copy in process memory: with MySQL and Redis both unavailable,

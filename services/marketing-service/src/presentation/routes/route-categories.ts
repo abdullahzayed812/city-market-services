@@ -1,8 +1,10 @@
 import { NextFunction, Request, Response, Router } from "express";
-import { authenticate, PermissionVerifier } from "@city-market/shared/node";
+import { AdminPermission } from "@city-market/shared";
+import { authenticate, PermissionVerifier, requirePermission } from "@city-market/shared/node";
 import { PublicAppConfigController } from "../controllers/public-app-config.controller";
+import { AppExperienceAdminController } from "../controllers/app-experience-admin.controller";
 import { publicRateLimit, PublicRateLimitOptions } from "../middlewares/public-rate-limit.middleware";
-import { requireAdminUser, requireServiceScope } from "../middlewares/access.middleware";
+import { requireAdminUser, requireAnyPermission, requireServiceScope } from "../middlewares/access.middleware";
 import { notFound } from "../middlewares/not-found.middleware";
 
 // The three route categories. nginx and the dev api-gateway strip /api/v1/marketing, so
@@ -66,13 +68,46 @@ export const createPublicRoutes = (deps: PublicRouteDeps, extra?: ExtraRoutes["p
 };
 
 /**
- * /admin/*: ADMIN user tokens only. Each P1-06 endpoint adds
- * requirePermission(<permission>, permissionVerifier), which asks auth-service on every
- * request (auth-permission.verifier.ts).
+ * /admin/*: ADMIN user tokens only, then a permission per endpoint. Every permission check
+ * asks auth-service on every request (auth-permission.verifier.ts); nothing is cached.
+ *
+ * App Experience Control (P1-06):
+ * - APP_CONTROL: baseline (versions, store links) and rules
+ * - APP_EMERGENCY: emergency on/off, and nothing else
+ * - reads (configs, rules, audit, preview): either of the two
+ * No other permission (MARKETING_APPROVE included) opens any of these routes.
  */
-export const createAdminRoutes = (permissionVerifier: PermissionVerifier, extra?: ExtraRoutes["admin"]): Router => {
+export const createAdminRoutes = (
+  permissionVerifier: PermissionVerifier,
+  appExperience?: AppExperienceAdminController,
+  extra?: ExtraRoutes["admin"],
+): Router => {
   const router = Router();
   router.use(authenticate, requireAdminUser);
+
+  if (appExperience) {
+    const c = appExperience;
+    const read = requireAnyPermission([AdminPermission.APP_CONTROL, AdminPermission.APP_EMERGENCY], permissionVerifier);
+    const control = requirePermission(AdminPermission.APP_CONTROL, permissionVerifier);
+    const emergency = requirePermission(AdminPermission.APP_EMERGENCY, permissionVerifier);
+    const base = "/app-experience";
+    router.get(base, read, c.listConfigs);
+    router.get(`${base}/:appKey`, read, c.getConfig);
+    router.put(`${base}/:appKey`, control, c.updateConfig);
+    router.post(`${base}/:appKey/emergency`, emergency, c.activateEmergency);
+    router.delete(`${base}/:appKey/emergency`, emergency, c.deactivateEmergency);
+    router.get(`${base}/:appKey/audit`, read, c.configAudit);
+    router.get(`${base}/:appKey/preview`, read, c.preview);
+    router.get(`${base}/:appKey/rules`, read, c.listRules);
+    router.post(`${base}/:appKey/rules`, control, c.createRule);
+    router.get(`${base}/:appKey/rules/:ruleId`, read, c.getRule);
+    router.put(`${base}/:appKey/rules/:ruleId`, control, c.updateRule);
+    // Cancel: status CANCELLED, the row and its audit trail stay
+    router.delete(`${base}/:appKey/rules/:ruleId`, control, c.cancelRule);
+    router.post(`${base}/:appKey/rules/:ruleId/schedule`, control, c.scheduleRule);
+    router.get(`${base}/:appKey/rules/:ruleId/audit`, read, c.ruleAudit);
+  }
+
   extra?.(router, { permissionVerifier });
   router.use(notFound);
   return router;

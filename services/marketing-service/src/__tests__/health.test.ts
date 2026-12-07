@@ -114,20 +114,23 @@ describe("middleware chain", () => {
 
   test("any other path requires a token (401), then is unknown (404)", () =>
     run(fakeDb("up"), fakeCache("up"), async ({ get }) => {
-      const anon = await get("/admin/app-experience");
+      const anon = await get("/admin/not-an-endpoint");
       assert.equal(anon.status, 401);
       assert.equal(anon.body.success, false);
-      const authed = await get("/admin/app-experience", { authorization: `Bearer ${userToken("ADMIN")}` });
+      const authed = await get("/admin/not-an-endpoint", { authorization: `Bearer ${userToken("ADMIN")}` });
       assert.equal(authed.status, 404);
       assert.equal(authed.body.message, "route_not_found");
     }));
 
-  test("the only business endpoint is the public app config (P1-05); no admin endpoints yet", () =>
+  test("business endpoints: public app config (P1-05) and the permission-gated App Experience admin API (P1-06)", () =>
     run(fakeDb("down"), fakeCache("up"), async ({ get }) => {
       const admin = { authorization: `Bearer ${userToken("ADMIN")}` };
       // Routed (the database is down here, so it answers 503 rather than 404)
       assert.equal((await get("/public/app-config/CUSTOMER")).status, 503);
       assert.equal((await get("/admin/audit", admin)).status, 404);
-      assert.equal((await get("/admin/app-experience", admin)).status, 404);
+      // Routed, and refused before any database access: this ADMIN token has no perms claim
+      const r = await get("/admin/app-experience", admin);
+      assert.equal(r.status, 401);
+      assert.equal(r.body.message, "invalid_permission_claim");
     }));
 });

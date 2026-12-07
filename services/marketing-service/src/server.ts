@@ -24,6 +24,7 @@ const start = async () => {
     cache,
     healthCheckTimeoutMs: config.healthCheckTimeoutMs,
     publicRateLimit: { max: config.publicRateLimitMax, windowMs: config.publicRateLimitWindowMs },
+    events: rabbitMQBus,
     permissionVerifier: createAuthPermissionVerifier({
       authServiceUrl: config.authServiceUrl,
       timeoutMs: config.permissionCheckTimeoutMs,
