@@ -19,9 +19,11 @@ const enumValues = (stmt: string, column: string) => {
 const sorted = (o: object) => Object.values(o).sort();
 
 describe("schema.sql", () => {
-  test("exactly the three Phase 01 tables, nothing else", () => {
-    assert.equal(statements.length, 3);
-    for (const t of ["app_experience_configs", "app_experience_rules", "admin_audit_log"]) assert.ok(table(t), t);
+  test("exactly the Phase 01 tables (P1-03 three + P1-07 state and outbox), nothing else", () => {
+    assert.equal(statements.length, 5);
+    for (const t of ["app_experience_configs", "app_experience_rules", "admin_audit_log", "app_experience_effective_state", "app_experience_event_outbox"]) {
+      assert.ok(table(t), t);
+    }
     const raw = fs.readFileSync(SCHEMA_PATH, "utf8");
     assert.doesNotMatch(raw, /\b(campaign|coupon|offer|advert|ads_)\w*\b/i);
   });
@@ -38,6 +40,8 @@ describe("schema.sql", () => {
     const keys = sorted(AppExperienceKey);
     assert.deepEqual(enumValues(table("app_experience_configs"), "app_key"), keys);
     assert.deepEqual(enumValues(table("app_experience_rules"), "app_key"), keys);
+    assert.deepEqual(enumValues(table("app_experience_effective_state"), "app_key"), keys);
+    assert.deepEqual(enumValues(table("app_experience_event_outbox"), "app_key"), keys);
     assert.deepEqual(enumValues(table("app_experience_configs"), "emergency_mode"), sorted(AppExperienceEmergencyMode));
     assert.deepEqual(enumValues(table("app_experience_rules"), "mode"), sorted(AppExperienceRuleMode));
     assert.deepEqual(enumValues(table("app_experience_rules"), "status"), sorted(AppExperienceRuleStatus));
@@ -63,6 +67,18 @@ describe("schema.sql", () => {
     assert.match(table("app_experience_configs"), /CHECK \(emergency_mode = 'NONE' OR emergency_reason IS NOT NULL\)/);
     assert.match(table("admin_audit_log"), /INDEX idx_audit_entity \(entity_type, entity_id, created_at\)/);
     assert.match(table("admin_audit_log"), /INDEX idx_audit_actor \(actor_user_id, created_at\)/);
+  });
+
+  test("P1-07 outbox: unique event id, due-row and cleanup indexes, epoch-ms instants", () => {
+    const outbox = table("app_experience_event_outbox");
+    assert.match(outbox, /UNIQUE KEY uq_outbox_event \(event_id\)/);
+    assert.match(outbox, /INDEX idx_outbox_due \(status, available_at_ms, seq\)/);
+    assert.match(outbox, /INDEX idx_outbox_cleanup \(status, created_at_ms\)/);
+    assert.deepEqual(enumValues(outbox, "status"), ["FAILED", "PENDING", "PUBLISHED"]);
+    for (const c of ["available_at_ms BIGINT NOT NULL", "created_at_ms BIGINT NOT NULL", "published_at_ms BIGINT NULL", "payload JSON NOT NULL"]) assert.ok(outbox.includes(c), c);
+    const state = table("app_experience_effective_state");
+    assert.match(state, /FOREIGN KEY \(app_key\) REFERENCES app_experience_configs \(app_key\)/);
+    assert.deepEqual(enumValues(state, "changed_by"), ["ADMIN", "SCHEDULER"]);
   });
 
   test("seed list is the five gated apps (no admin)", () => {

@@ -4,6 +4,7 @@ import axios from "axios";
 import { UserRole } from "@city-market/shared";
 import { Logger } from "@city-market/shared/node";
 import { config } from "./config/env";
+import { appRoomsForRole } from "./app-experience-routing";
 
 // Validated at startup by config/env (strict secret, no fallback)
 const JWT_SECRET = config.jwtAccessSecret;
@@ -26,7 +27,13 @@ export const setupSocketServer = (io: Server) => {
     }
 
     try {
-      const decoded = jwt.verify(token as string, JWT_SECRET) as DecodedToken;
+      // auth-service signs access tokens with HS256; nothing else is accepted
+      const decoded = jwt.verify(token as string, JWT_SECRET, { algorithms: ["HS256"] }) as DecodedToken;
+      // Rooms (app rooms included) come from these claims: a user token must name a known role
+      if (typeof decoded?.userId !== "string" || !decoded.userId || !Object.values(UserRole).includes(decoded.role)) {
+        Logger.warn("[WS Auth] token rejected: not a user access token");
+        return next(new Error("Authentication error: Invalid token"));
+      }
       socket.data.user = decoded;
       next();
     } catch (err: any) {
@@ -45,6 +52,10 @@ export const setupSocketServer = (io: Server) => {
 
     // Join role-specific room
     socket.join(`role:${user.role}`);
+
+    // MEM P1-07: App Experience rooms, from the verified role only (never from client input).
+    // Joined before any await so an APP_CONFIG_CHANGED right after connecting is not missed.
+    for (const room of appRoomsForRole(user.role)) socket.join(room);
 
     // Join specific entity rooms based on role
     if (user.role === UserRole.VENDOR) {

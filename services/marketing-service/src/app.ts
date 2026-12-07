@@ -21,6 +21,9 @@ import { AppExperienceAdminRepository } from "./infrastructure/repositories/app-
 import { AppExperienceAdminService } from "./application/services/app-experience-admin.service";
 import { AppExperienceAdminController } from "./presentation/controllers/app-experience-admin.controller";
 import { EventBus } from "./infrastructure/messaging/marketing-event.publisher";
+import { IEventOutboxRepository } from "./core/interfaces/event-outbox.repository";
+import { EventOutboxRepository } from "./infrastructure/repositories/event-outbox.repository";
+import { EventDispatcher, OutboxRelay } from "./application/services/event-relay.service";
 
 export interface AppDependencies {
   db: Pick<IDatabase, "getPool">;
@@ -35,9 +38,21 @@ export interface AppDependencies {
   permissionVerifier?: PermissionVerifier;
   /** Tests only: a fake clock (epoch ms) and repositories. Defaults: Date.now and MySQL. */
   clock?: () => number;
-  repositories?: { configs: IAppExperienceConfigRepository; rules: IAppExperienceRuleRepository; admin?: IAppExperienceAdminRepository };
-  /** RabbitMQ (server.ts passes the shared bus). Without it no change events are published. */
+  repositories?: {
+    configs: IAppExperienceConfigRepository;
+    rules: IAppExperienceRuleRepository;
+    admin?: IAppExperienceAdminRepository;
+    outbox?: IEventOutboxRepository;
+  };
+  /**
+   * Publishes the App Experience events of committed admin writes (P1-07; server.ts passes
+   * the outbox relay). Default: an outbox relay over `events`, without its retry loop.
+   */
+  dispatcher?: EventDispatcher;
+  /** RabbitMQ bus for the default dispatcher. Without both, events stay in the outbox. */
   events?: EventBus;
+  /** After every committed admin write (server.ts: the scheduler re-plans). */
+  onAdminWrite?: (appKey: string) => void;
   /** Tests only: delay of the second snapshot delete after an admin write (default 1000 ms). */
   secondInvalidationDelayMs?: number;
   /** Tests and test fixtures only: handlers behind each category's guard. Never set in server.ts. */
@@ -69,6 +84,8 @@ export const createApp = ({
   repositories,
   permissionVerifier = unconfiguredVerifier,
   events,
+  dispatcher,
+  onAdminWrite,
   secondInvalidationDelayMs,
   extraRoutes = {},
 }: AppDependencies): Express => {
@@ -96,14 +113,18 @@ export const createApp = ({
   // Express matches mount paths case-insensitively, so /INTERNAL/... hits the internal
   // router and its guard too. The routers run in this order and never fall through to each
   // other: each one ends in its own 404.
-  const repos = repositories ?? { configs: new AppExperienceConfigRepository(db), rules: new AppExperienceRuleRepository(db) };
+  const repos: NonNullable<AppDependencies["repositories"]> = repositories ?? {
+    configs: new AppExperienceConfigRepository(db),
+    rules: new AppExperienceRuleRepository(db),
+  };
   const appConfig = new PublicAppConfigController(new PublicAppConfigService({ ...repos, cache, clock }));
   app.use("/public", createPublicRoutes({ appConfig, rateLimit: { ...publicRateLimit, clock } }, extraRoutes.public));
   const adminService = new AppExperienceAdminService({
     repo: repos.admin ?? new AppExperienceAdminRepository(db),
     liveRules: repos.rules,
     cache,
-    events,
+    dispatcher: dispatcher ?? new OutboxRelay({ outbox: repos.outbox ?? new EventOutboxRepository(db), bus: events, clock }),
+    onCommitted: onAdminWrite,
     clock,
     secondInvalidationDelayMs,
   });

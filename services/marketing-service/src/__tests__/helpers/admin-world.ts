@@ -12,6 +12,8 @@ import {
 } from "@city-market/shared";
 import { createApp } from "../../app";
 import { AdminAppConfig, AdminRule, AuditEntry } from "../../core/entities/app-experience-admin.entity";
+import { EffectiveStateRecord, OutboxRow } from "../../core/entities/app-experience-events.entity";
+import { IEventOutboxRepository } from "../../core/interfaces/event-outbox.repository";
 import { AppExperienceAdminTx, IAppExperienceAdminRepository } from "../../core/interfaces/app-experience-admin.repository";
 import { ICache } from "../../core/interfaces/cache";
 import { createAuthPermissionVerifier } from "../../infrastructure/http/auth-permission.verifier";
@@ -48,10 +50,15 @@ export interface Store {
   configs: Map<AppExperienceKey, AdminAppConfig>;
   rules: Map<string, AdminRule>;
   audit: AuditEntry[];
+  /** P1-07: last announced effective state per app, and the event outbox */
+  state: Map<AppExperienceKey, EffectiveStateRecord>;
+  outbox: (OutboxRow & { status: "PENDING" | "PUBLISHED" | "FAILED"; publishedAt: number | null; lastError: string | null })[];
   /** Fault injection */
   failAudit: boolean;
   failAfterUpdate: boolean;
   liveCountOverride: number | null;
+  /** P1-07: throw inside the transaction right after the outbox insert (crash before commit) */
+  failAfterEnqueue: boolean;
   /** Pause a public read right after it loaded the config row / the rules (race tests) */
   gateAfterConfigRead: Promise<void> | null;
   gateAfterRulesRead: Promise<void> | null;
@@ -67,9 +74,12 @@ export const newStore = (): Store => ({
   configs: new Map(ALL_KEYS.map((k) => [k, newConfig(k)])),
   rules: new Map(),
   audit: [],
+  state: new Map(),
+  outbox: [],
   failAudit: false,
   failAfterUpdate: false,
   liveCountOverride: null,
+  failAfterEnqueue: false,
   gateAfterConfigRead: null,
   gateAfterRulesRead: null,
   onGate: null,
@@ -83,13 +93,18 @@ const isLive = (r: AdminRule, now: number) => r.status === AppExperienceRuleStat
 /** Transactions with an undo log and per-app row locks (like SELECT … FOR UPDATE). */
 export const memoryAdminRepo = (s: Store): IAppExperienceAdminRepository => {
   const locks = new Map<string, Promise<void>>();
+  const lockedNow = new Set<string>();
   const acquire = async (key: string): Promise<() => void> => {
     const prev = locks.get(key) ?? Promise.resolve();
     let release!: () => void;
     const mine = new Promise<void>((r) => (release = r));
     locks.set(key, prev.then(() => mine));
     await prev;
-    return release;
+    lockedNow.add(key);
+    return () => {
+      lockedNow.delete(key);
+      release();
+    };
   };
 
   return {
@@ -133,6 +148,37 @@ export const memoryAdminRepo = (s: Store): IAppExperienceAdminRepository => {
           if (s.liveCountOverride !== null) return s.liveCountOverride;
           return [...s.rules.values()].filter((r) => r.appKey === appKey && isLive(r, nowMs)).length;
         },
+        async tryLockConfig(appKey) {
+          const key = `cfg:${appKey}`;
+          if (lockedNow.has(key)) return "locked";
+          held.push(await acquire(key));
+          const c = s.configs.get(appKey);
+          return c ? { ...c } : null;
+        },
+        async readConfig(appKey) {
+          const c = s.configs.get(appKey);
+          return c ? { ...c } : null;
+        },
+        async liveRules(appKey, nowMs) {
+          return liveRulesOf(s, appKey, nowMs);
+        },
+        async getEffectiveState(appKey) {
+          const st = s.state.get(appKey);
+          return st ? { ...st } : null;
+        },
+        async saveEffectiveState(st) {
+          const prev = s.state.get(st.appKey);
+          undo.push(() => (prev ? s.state.set(st.appKey, prev) : s.state.delete(st.appKey)));
+          s.state.set(st.appKey, { ...st });
+        },
+        async enqueueEvents(events) {
+          const before = s.outbox.length;
+          undo.push(() => s.outbox.splice(before));
+          for (const e of events) {
+            s.outbox.push({ ...e, seq: s.outbox.length + 1, attempts: 0, status: "PENDING", publishedAt: null, lastError: null });
+          }
+          if (s.failAfterEnqueue) throw new Error("simulated crash after the outbox insert");
+        },
       };
       try {
         const out = await fn(tx);
@@ -169,6 +215,46 @@ export const memoryAdminRepo = (s: Store): IAppExperienceAdminRepository => {
   };
 };
 
+export const liveRulesOf = (s: Store, k: AppExperienceKey, nowMs: number) =>
+  [...s.rules.values()]
+    .filter((r) => r.appKey === k && isLive(r, nowMs))
+    .sort((a, b) => a.startsAt - b.startsAt || (a.id < b.id ? -1 : 1))
+    .map((r) => ({ ...r }));
+
+/** The outbox relay's repository over the same store (one relay at a time, like SKIP LOCKED). */
+export const memoryOutbox = (s: Store): IEventOutboxRepository & { taken: Set<number> } => {
+  const taken = new Set<number>();
+  return {
+    taken,
+    async markPublished(ids, now) {
+      for (const r of s.outbox) if (r.status === "PENDING" && ids.includes(r.eventId)) Object.assign(r, { status: "PUBLISHED", publishedAt: now });
+    },
+    async processDue(limit, now, publish) {
+      const rows = s.outbox.filter((r) => r.status === "PENDING" && r.availableAt <= now && !taken.has(r.seq)).slice(0, limit);
+      if (rows.length === 0) return 0;
+      for (const r of rows) taken.add(r.seq);
+      try {
+        const outcomes = await publish(rows.map((r) => ({ ...r, payload: { ...r.payload } })));
+        for (const o of outcomes) {
+          const r = s.outbox.find((x) => x.seq === o.seq)!;
+          if (o.result === "published") Object.assign(r, { status: "PUBLISHED", publishedAt: now, attempts: r.attempts + 1 });
+          if (o.result === "retry") Object.assign(r, { attempts: r.attempts + 1, availableAt: o.nextAttemptAt, lastError: o.error });
+          if (o.result === "failed") Object.assign(r, { status: "FAILED", attempts: r.attempts + 1, lastError: o.error });
+        }
+      } finally {
+        for (const r of rows) taken.delete(r.seq);
+      }
+      return rows.length;
+    },
+    async purge(before, limit) {
+      const keep = s.outbox.filter((r) => r.status === "PENDING" || r.createdAt >= before);
+      const n = Math.min(limit, s.outbox.length - keep.length);
+      s.outbox.splice(0, s.outbox.length, ...keep);
+      return n;
+    },
+  };
+};
+
 /** The public read path's repositories over the same store. */
 export const publicRepos = (s: Store) => ({
   configs: {
@@ -186,10 +272,7 @@ export const publicRepos = (s: Store) => ({
   },
   rules: {
     findLiveByAppKey: async (k: AppExperienceKey, nowMs: number) => {
-      const rows = [...s.rules.values()]
-        .filter((r) => r.appKey === k && isLive(r, nowMs))
-        .sort((a, b) => a.startsAt - b.startsAt || (a.id < b.id ? -1 : 1))
-        .map((r) => ({ ...r }));
+      const rows = liveRulesOf(s, k, nowMs);
       const gate = s.gateAfterRulesRead;
       if (gate) {
         s.onGate?.();
@@ -332,7 +415,7 @@ export const startHarness = async (
     db: fakeDb("down"), // never used: repositories are injected
     cache,
     clock: () => store.now,
-    repositories: { ...publicRepos(store), admin: opts.repo ?? memoryAdminRepo(store) },
+    repositories: { ...publicRepos(store), admin: opts.repo ?? memoryAdminRepo(store), outbox: memoryOutbox(store) },
     publicRateLimit: { max: 100_000, windowMs: 60_000 },
     permissionVerifier: createAuthPermissionVerifier({
       authServiceUrl: "http://auth.test:3001",

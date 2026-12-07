@@ -5,7 +5,6 @@ import {
   AppExperienceKey,
   AppExperienceRuleInput,
   AppExperienceRuleStatus,
-  EventType,
   resolveAppExperience,
 } from "@city-market/shared";
 import { Logger } from "@city-market/shared/node";
@@ -25,7 +24,9 @@ import {
 import { AppExperienceAdminTx, IAppExperienceAdminRepository } from "../../core/interfaces/app-experience-admin.repository";
 import { IAppExperienceRuleRepository } from "../../core/interfaces/app-experience-rule.repository";
 import { ICache } from "../../core/interfaces/cache";
-import { EventBus } from "../../infrastructure/messaging/marketing-event.publisher";
+import { StateChangedBy } from "../../core/entities/app-experience-events.entity";
+import { adminDataChangedEvent, appConfigChangedEvent, recordEffectiveState } from "./app-experience-state";
+import { EventDispatcher } from "./event-relay.service";
 import { PublicAppConfig, toPublicAppConfig } from "../dto/public-app-config.dto";
 import {
   appConfigSnapshotKey,
@@ -52,9 +53,12 @@ import {
 //   3. apply the change, bump config_version
 //   4. insert the audit row
 //   5. commit (any failure before this rolls everything back, the audit row included)
+//   (P1-07, same transaction) record the app's effective state and put APP_CONFIG_CHANGED /
+//   ADMIN_DATA_CHANGED in the event outbox: they exist exactly when the change does
 // Only after the commit: fence and delete the app's Redis snapshot (the public read path rebuilds it
-// from MySQL, and no older read can store a snapshot again) and publish APP_CONFIG_CHANGED / ADMIN_DATA_CHANGED. Neither can undo or fail
-// a committed change; failures are logged and reported in the response (cacheInvalidated).
+// from MySQL, and no older read can store a snapshot again), then publish the events (a failed
+// publish stays in the outbox for the relay). Neither can undo or fail a committed change;
+// failures are logged and reported in the response (cacheInvalidated).
 
 const iso = (ms: number | null): string | null => (ms === null ? null : new Date(ms).toISOString());
 
@@ -157,7 +161,10 @@ export interface AppExperienceAdminServiceDeps {
   /** The public read path's rule query (live SCHEDULED rules): preview uses exactly the same rows. */
   liveRules: IAppExperienceRuleRepository;
   cache: ICache;
-  events?: EventBus;
+  /** Publishes the committed outbox events (P1-07). Without it they wait for the relay. */
+  dispatcher?: EventDispatcher;
+  /** Called after every commit (the scheduler re-plans its next boundary). */
+  onCommitted?: (appKey: AppExperienceKey) => void;
   clock?: () => number;
   /**
    * One more fence-and-delete this long after the first (covers a short Redis blip during the
@@ -454,7 +461,7 @@ export class AppExperienceAdminService {
 
   private async mutate<T>(appKey: AppExperienceKey, ctx: AuditContext, expected: number, fn: Mutation<T>): Promise<MutationResult<T>> {
     const now = this.clock();
-    const { data, version, action, resourceId } = await this.deps.repo.transaction(async (tx) => {
+    const { data, version, events } = await this.deps.repo.transaction(async (tx) => {
       const config = await tx.lockConfig(appKey);
       if (!config) {
         Logger.error(`[marketing] app_experience_configs has no row for ${appKey}; run the marketing seed`);
@@ -472,12 +479,30 @@ export class AppExperienceAdminService {
         correlationId: ctx.correlationId,
         ...out.audit,
       });
-      return { data: out.data, version: config.configVersion + 1, action: out.audit.action, resourceId: out.adminResourceId };
+      const version = config.configVersion + 1;
+      // P1-07: what this write makes effective, so the scheduler doesn't announce it again
+      const after = await tx.readConfig(appKey);
+      if (!after) throw new Error(`config ${appKey} vanished inside its own transaction`);
+      await recordEffectiveState(tx, after, now, StateChangedBy.ADMIN);
+      // Every committed admin write announces itself (as in P1-06): clients re-fetch, other
+      // admin screens refresh. No reason or content in either event.
+      const events = [
+        appConfigChangedEvent(appKey, version, now, "ADMIN"),
+        adminDataChangedEvent(appKey, out.adminResourceId, out.audit.action, ctx.actorUserId, now),
+      ];
+      await tx.enqueueEvents(events);
+      return { data: out.data, version, events };
     });
 
     // Committed. From here nothing may fail the request.
     const cacheInvalidated = await this.invalidate(appKey, version);
-    this.publish(appKey, version, action, resourceId, ctx.actorUserId);
+    // After the invalidation: a client reacting to the event reads the new state
+    void this.deps.dispatcher?.dispatch(events).catch(() => {});
+    try {
+      this.deps.onCommitted?.(appKey);
+    } catch (err) {
+      Logger.warn("[marketing] post-commit hook failed", { error: err instanceof Error ? err.message : String(err) });
+    }
     return { data, configVersion: version, cacheInvalidated };
   }
 
@@ -506,18 +531,5 @@ export class AppExperienceAdminService {
       }, this.secondDelay).unref();
     }
     return ok;
-  }
-
-  private publish(appKey: AppExperienceKey, configVersion: number, action: AuditAction, resourceId: string, actorUserId: string): void {
-    const bus = this.deps.events;
-    if (!bus) return;
-    const send = (type: EventType, payload: Record<string, unknown>) =>
-      bus
-        .publish({ id: randomUUID(), type, timestamp: new Date(), payload })
-        .catch((err) => Logger.warn(`[marketing] ${type} publish failed (the change is saved)`, { error: err instanceof Error ? err.message : String(err) }));
-    // Clients re-fetch the public config (routing to app sockets arrives with P1-07)
-    void send(EventType.APP_CONFIG_CHANGED, { appKey, configVersion });
-    // Other admin screens refresh. No reason or content: only what changed and who did it.
-    void send(EventType.ADMIN_DATA_CHANGED, { resource: "app-experience", resourceId, action, appKey, actorUserId });
   }
 }

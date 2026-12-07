@@ -7,6 +7,9 @@
     "strict": true,
     "esModuleInterop": true,
     "skipLibCheck": true,
+    // Only explicit imports bring their types: a stale hoisted @types/socket.io-client (1.x)
+    // would otherwise shadow socket.io-client's own typings
+    "types": ["node"],
     "forceConsistentCasingInFileNames": true,
     "moduleResolution": "NodeNext",
     "baseUrl": "./",

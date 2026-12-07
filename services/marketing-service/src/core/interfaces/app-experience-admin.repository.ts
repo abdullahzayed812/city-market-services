@@ -8,6 +8,8 @@ import {
   EmergencyState,
   RuleFields,
 } from "../entities/app-experience-admin.entity";
+import { AppExperienceRule } from "../entities/app-experience-rule.entity";
+import { EffectiveStateRecord, OutboxEvent } from "../entities/app-experience-events.entity";
 
 /**
  * The write side of App Experience Control, inside one database transaction. Every
@@ -26,6 +28,23 @@ export interface AppExperienceAdminTx {
   insertAudit(entry: AuditEntry): Promise<void>;
   /** SCHEDULED rules of this app that have not ended at nowMs (what the public read path loads). */
   countLiveScheduled(appKey: AppExperienceKey, nowMs: number): Promise<number>;
+
+  // --- MEM P1-07: effective state and event outbox (same transaction as the change) ---
+
+  /**
+   * Like lockConfig, but never waits: "locked" when another transaction holds the row
+   * (FOR UPDATE SKIP LOCKED). The scheduler uses it so it never queues behind an admin write
+   * or another replica's reconciliation.
+   */
+  tryLockConfig(appKey: AppExperienceKey): Promise<AdminAppConfig | "locked" | null>;
+  /** The config row as this transaction sees it, its own changes included (no new lock). */
+  readConfig(appKey: AppExperienceKey): Promise<AdminAppConfig | null>;
+  /** The public read path's live rules (SCHEDULED, not ended at nowMs), read in this transaction. */
+  liveRules(appKey: AppExperienceKey, nowMs: number): Promise<AppExperienceRule[]>;
+  getEffectiveState(appKey: AppExperienceKey): Promise<EffectiveStateRecord | null>;
+  saveEffectiveState(state: EffectiveStateRecord): Promise<void>;
+  /** Inserts the events into the outbox; they are published only if this transaction commits. */
+  enqueueEvents(events: readonly OutboxEvent[]): Promise<void>;
 }
 
 export interface RuleListFilter {

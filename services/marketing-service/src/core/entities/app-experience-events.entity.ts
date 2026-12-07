@@ -1,0 +1,51 @@
+import { AppExperienceKey, EventType } from "@city-market/shared";
+
+// MEM P1-07: what was last announced per app, and the event outbox.
+// Instants are epoch milliseconds.
+
+/** Who recorded an effective-state change: an admin write, or the scheduler at a rule boundary. */
+export enum StateChangedBy {
+  ADMIN = "ADMIN",
+  SCHEDULER = "SCHEDULER",
+}
+
+/** One app_experience_effective_state row. */
+export interface EffectiveStateRecord {
+  appKey: AppExperienceKey;
+  /** "v1:" + sha256 of the effective mode/rule/content and the active announcement. */
+  fingerprint: string;
+  configVersion: number;
+  effectiveMode: string;
+  effectiveRuleId: string | null;
+  announcementRuleId: string | null;
+  nextTransitionAt: number | null;
+  evaluatedAt: number;
+  changedAt: number;
+  changedBy: StateChangedBy;
+}
+
+/** An event to publish, as stored in app_experience_event_outbox. */
+export interface OutboxEvent {
+  /** The event's id on the wire; consumers drop duplicates by it. */
+  eventId: string;
+  type: EventType.APP_CONFIG_CHANGED | EventType.ADMIN_DATA_CHANGED;
+  appKey: AppExperienceKey;
+  payload: Record<string, unknown>;
+  createdAt: number;
+  /** The relay leaves the row alone before this instant (the writer publishes it first). */
+  availableAt: number;
+}
+
+export interface OutboxRow extends OutboxEvent {
+  seq: number;
+  attempts: number;
+}
+
+export type OutboxOutcome =
+  | { seq: number; result: "published" }
+  /** Publish failed: try again from nextAttemptAt. */
+  | { seq: number; result: "retry"; nextAttemptAt: number; error: string }
+  /** Gave up (too old to be useful); kept as FAILED until the retention purge. */
+  | { seq: number; result: "failed"; error: string }
+  /** Not attempted in this batch (the broker already failed for an earlier row). */
+  | { seq: number; result: "skipped" };

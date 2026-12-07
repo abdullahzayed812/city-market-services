@@ -1,6 +1,7 @@
 import { Server } from "socket.io";
-import { EventType, UserRole } from "@city-market/shared";
-import { rabbitMQBus } from "@city-market/shared/node";
+import { EventType, RecentEventIds, UserRole } from "@city-market/shared";
+import { Logger, rabbitMQBus } from "@city-market/shared/node";
+import { adminDataChangedPayload, appConfigChangedPayload, appRoom } from "./app-experience-routing";
 import axios from "axios";
 import { config, websocketGatewayAuthenticator } from "./config/env";
 
@@ -55,10 +56,41 @@ const NO_ENRICHMENT_EVENTS = new Set<string>([
 // A user's own notifications: only that user's sockets (any app they're signed in to)
 const PERSONAL_EVENTS = new Set<string>([EventType.NOTIFICATION_CREATED, EventType.NOTIFICATION_READ]);
 
-// Routes one RabbitMQ event to the socket rooms allowed to see it
-export const createEventHandler = (io: Pick<Server, "to">, fetchOrderDetails: (orderId: string) => Promise<any | null> = getFullOrderDetails) => {
+// Routes one RabbitMQ event to the socket rooms allowed to see it.
+// `seen` drops a second delivery of the same App Experience / admin event (RabbitMQ delivers
+// at least once; the marketing outbox may publish an event twice with the same id). It is per
+// process and bounded: clients still dedupe by eventId.
+export const createEventHandler = (
+  io: Pick<Server, "to">,
+  fetchOrderDetails: (orderId: string) => Promise<any | null> = getFullOrderDetails,
+  seen: RecentEventIds = new RecentEventIds(5000),
+) => {
   return async (event: any) => {
-    console.log(`Received event: ${event.type}`);
+    console.log(`Received event: ${event?.type}`);
+
+    // MEM P1-07. Malformed → ValidationError → the shared bus dead-letters it (no retry loop)
+    if (event?.type === EventType.APP_CONFIG_CHANGED) {
+      const out = appConfigChangedPayload(event);
+      if (!seen.firstSeen(`${event.type}:${out.eventId}`)) {
+        Logger.debug(`[WS] duplicate ${event.type} ${out.eventId} dropped`);
+        return;
+      }
+      // Only the sockets of that app (server-assigned rooms); never admins, never other apps
+      io.to(appRoom(out.appKey)).emit(event.type, out);
+      return;
+    }
+    // Admin-made changes (admin-service, and App Experience changes from marketing-service,
+    // including scheduler transitions with actorUserId null) refresh admin screens only
+    if (event?.type === EventType.ADMIN_DATA_CHANGED) {
+      const out = adminDataChangedPayload(event);
+      if (!seen.firstSeen(`${event.type}:${out.eventId}`)) {
+        Logger.debug(`[WS] duplicate ${event.type} ${out.eventId} dropped`);
+        return;
+      }
+      io.to(`role:${UserRole.ADMIN}`).emit(event.type, out);
+      return;
+    }
+
     let { type, payload } = event; // Use let for payload as we might modify it
 
     // Never broadcast: carries one user's notification
@@ -66,12 +98,6 @@ export const createEventHandler = (io: Pick<Server, "to">, fetchOrderDetails: (o
       if (payload?.userId) io.to(`user:${payload.userId}`).emit(type, { ...payload, eventId: event.id });
       return;
     }
-    // Admin-made changes refresh the other admins' screens only
-    if (type === EventType.ADMIN_DATA_CHANGED) {
-      io.to(`role:${UserRole.ADMIN}`).emit(type, { ...payload, eventId: event.id });
-      return;
-    }
-
     // --- ENRICHMENT LOGIC ---
     // If a customerOrderId is present, ensure we have full order details for routing
     if (payload.customerOrderId && !NO_ENRICHMENT_EVENTS.has(type) && (!payload.customerOrder || !payload.vendorOrders)) {
@@ -162,13 +188,14 @@ export const createEventHandler = (io: Pick<Server, "to">, fetchOrderDetails: (o
   };
 };
 
-export const setupEventConsumer = async (io: Server) => {
+// bus: tests pass their own; the shared bus restores these subscriptions after a reconnect
+export const setupEventConsumer = async (io: Pick<Server, "to">, bus: Pick<typeof rabbitMQBus, "subscribe"> = rabbitMQBus) => {
   const channelName = "websocket-gateway-queue";
   const handleEvent = createEventHandler(io);
 
   // Subscribe to all event types
   for (const type of Object.values(EventType)) {
-    await rabbitMQBus.subscribe(type as EventType, channelName, async (event) => {
+    await bus.subscribe(type as EventType, channelName, async (event) => {
       if (event.type === type) {
         // Redundant check, but harmless
         await handleEvent(event);

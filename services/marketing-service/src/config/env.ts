@@ -25,6 +25,11 @@ export interface MarketingConfig {
   // Per-IP limit on /public/* (second line behind the edge's own per-IP limit)
   publicRateLimitMax: number;
   publicRateLimitWindowMs: number;
+  // P1-07: longest gap between two App Experience reconciliation cycles (boundaries known to
+  // this replica fire on their own timer; this bounds rules scheduled through another replica)
+  reconcileIntervalMs: number;
+  // P1-07: how often the outbox relay looks for events that are still unpublished
+  outboxRelayIntervalMs: number;
 }
 
 export const config = ConfigLoader.load<MarketingConfig>({
@@ -49,6 +54,8 @@ export const config = ConfigLoader.load<MarketingConfig>({
   healthCheckTimeoutMs: { env: "HEALTH_CHECK_TIMEOUT_MS", default: 2000 },
   publicRateLimitMax: { env: "PUBLIC_RATE_LIMIT_MAX", default: 300 },
   publicRateLimitWindowMs: { env: "PUBLIC_RATE_LIMIT_WINDOW_MS", default: 60000 },
+  reconcileIntervalMs: { env: "APP_EXPERIENCE_RECONCILE_INTERVAL_MS", default: 30000 },
+  outboxRelayIntervalMs: { env: "APP_EXPERIENCE_OUTBOX_RELAY_INTERVAL_MS", default: 5000 },
 });
 
 // Service-to-service identity (client credentials → token with scope "marketing").

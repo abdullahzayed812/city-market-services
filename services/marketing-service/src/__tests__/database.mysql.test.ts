@@ -46,7 +46,7 @@ describe("marketing_db on MySQL", { skip: !host && "set MARKETING_TEST_DB_HOST t
   test("schema initializes a database that doesn't exist yet", async () => {
     await applySchema(conn, dbName);
     const tables = (await rows(`SELECT table_name AS t FROM information_schema.tables WHERE table_schema = ? ORDER BY 1`, [dbName])).map((r) => r.t);
-    assert.deepEqual(tables, ["admin_audit_log", "app_experience_configs", "app_experience_rules"]);
+    assert.deepEqual(tables, ["admin_audit_log", "app_experience_configs", "app_experience_effective_state", "app_experience_event_outbox", "app_experience_rules"]);
   });
 
   test("seed creates exactly five NORMAL app configs", async () => {
@@ -227,7 +227,7 @@ describe("marketing_db on MySQL", { skip: !host && "set MARKETING_TEST_DB_HOST t
     for (let i = 0; i < 2; i++) {
       const init = runTs("src/infrastructure/database/init-db.ts", [], env);
       assert.equal(init.code, 0, init.out);
-      assert.match(init.out, /Applied 3 schema statements/);
+      assert.match(init.out, /Applied 5 schema statements/);
     }
     const first = runTs("src/infrastructure/database/seed-db.ts", [], env);
     assert.equal(first.code, 0, first.out);

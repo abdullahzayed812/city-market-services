@@ -168,6 +168,7 @@ Legend: **Seq** = must follow its dependencies. **Par** = can run in parallel wi
 - **Deps:** P1-05, P1-06. **Par:** P1-08.
 - **Acceptance:** with the worker stopped, the public endpoint is still correct (time-based read). The reconciler alone publishes the edge within 60 s. With the worker running, within ~1 s. No duplicate publish for the same state.
 - **Tests:** reconciler unit test with fake clock and fake bus. websocket-gateway event routing test (existing `__tests__` pattern).
+- **Status:** implemented 2026-12-07, uncommitted. See `docs/mem-app-experience-scheduler.md`. Deviation from the sketch above: no BullMQ jobs and no Redis hash. A MySQL-backed reconciler (next-boundary timer + 30 s poll, `FOR UPDATE SKIP LOCKED`, last-announced state row) plus a transactional event outbox published on a RabbitMQ confirm channel (at least once, same event ids), so duplicates are controlled by the database and nothing committed is lost while the broker is down. App rooms are server-assigned from the token role (courier sockets get both COURIER and FREE_COURIER, as planned).
 
 ### P1-08: Backend enforcement of `block_new_work`
 - **Objective:** a stale or modified client can't create new work during maintenance.

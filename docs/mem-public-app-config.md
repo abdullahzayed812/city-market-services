@@ -186,7 +186,10 @@ Rules:
 6. Every blocking screen has a Retry button that fetches again.
 
 Refresh triggers: app start (after the splash), return to the foreground, **every 5 minutes
-while open** (`refreshIntervalSeconds`), the `APP_CONFIG_CHANGED` socket event (P1-07), and any
+while open** (`refreshIntervalSeconds`), the `APP_CONFIG_CHANGED` socket event (P1-07: sent to
+the app's sockets on every admin change and at every scheduled start/end that changes what the
+app shows; `docs/mem-app-experience-scheduler.md`; its `configVersion` is NOT bumped by a scheduled
+boundary, so clients re-fetch on every event and rely on the ETag, never on `configVersion`), and any
 API response `503 app_unavailable` (P1-08). Send `If-None-Match` with the cached ETag.
 
 ## 6. Rate limiting

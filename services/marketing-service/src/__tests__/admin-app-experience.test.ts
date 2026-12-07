@@ -1053,7 +1053,7 @@ describe("cache invalidation", () => {
     await h.call("POST", "/admin/app-experience/COURIER/emergency", { token: emergency.token, body: { mode: "MAINTENANCE", reason: REASON } });
     await new Promise((r) => setImmediate(r));
     assert.deepEqual(h.events.map((e) => e.type), [EventType.APP_CONFIG_CHANGED, EventType.ADMIN_DATA_CHANGED]);
-    assert.deepEqual(h.events[0].payload, { appKey: "COURIER", configVersion: 2 });
+    assert.deepEqual(h.events[0].payload, { appKey: "COURIER", configVersion: 2, trigger: "ADMIN" });
     assert.equal((h.events[1].payload as any).resource, "app-experience");
     assert.ok(!JSON.stringify(h.events).includes("OPS-4711"));
     h.bus.fail = true;

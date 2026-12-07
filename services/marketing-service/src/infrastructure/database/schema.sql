@@ -89,3 +89,49 @@ CREATE TABLE IF NOT EXISTS admin_audit_log (
   INDEX idx_audit_entity (entity_type, entity_id, created_at),
   INDEX idx_audit_actor (actor_user_id, created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- MEM P1-07. What was last ANNOUNCED for each app: a fingerprint of the effective state
+-- (effective mode/rule/content + active announcement, as the shared resolver computes it
+-- for a client without platform/version gating). The scheduler compares the current
+-- resolution with this row to detect a rule start/end, including one that passed while the
+-- service was down. Written in the same transaction as the outbox rows it causes, under the
+-- app's config row lock. Operational state, not history: one row per app, overwritten.
+-- Instants are epoch milliseconds (BIGINT): no session time zone can shift them.
+CREATE TABLE IF NOT EXISTS app_experience_effective_state (
+  app_key ENUM('CUSTOMER', 'MERCHANT', 'DELIVERY_OFFICE', 'COURIER', 'FREE_COURIER') NOT NULL PRIMARY KEY,
+  fingerprint VARCHAR(80) NOT NULL,
+  config_version INT UNSIGNED NOT NULL,
+  effective_mode VARCHAR(32) NOT NULL,
+  effective_rule_id VARCHAR(36) NULL,
+  announcement_rule_id VARCHAR(36) NULL,
+  next_transition_at_ms BIGINT NULL,
+  evaluated_at_ms BIGINT NOT NULL,
+  changed_at_ms BIGINT NOT NULL,
+  -- ADMIN: recorded by an admin write; SCHEDULER: a rule boundary found by the reconciler
+  changed_by ENUM('ADMIN', 'SCHEDULER') NOT NULL,
+  CONSTRAINT fk_app_state_config FOREIGN KEY (app_key) REFERENCES app_experience_configs (app_key)
+    ON UPDATE RESTRICT ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- MEM P1-07 transactional outbox. App Experience events (APP_CONFIG_CHANGED,
+-- ADMIN_DATA_CHANGED) are inserted in the same transaction as the change that causes them
+-- and published to RabbitMQ afterwards; a row is marked PUBLISHED only after the broker
+-- confirmed the message. event_id is the event's id on the wire (consumers drop duplicates
+-- by it). PUBLISHED and FAILED rows are deleted after the retention period (7 days).
+CREATE TABLE IF NOT EXISTS app_experience_event_outbox (
+  seq BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  event_id VARCHAR(36) NOT NULL,
+  event_type VARCHAR(64) NOT NULL,
+  app_key ENUM('CUSTOMER', 'MERCHANT', 'DELIVERY_OFFICE', 'COURIER', 'FREE_COURIER') NOT NULL,
+  payload JSON NOT NULL,
+  status ENUM('PENDING', 'PUBLISHED', 'FAILED') NOT NULL DEFAULT 'PENDING',
+  attempts INT UNSIGNED NOT NULL DEFAULT 0,
+  -- Not published by the relay before this instant (lets the writer publish it first)
+  available_at_ms BIGINT NOT NULL,
+  created_at_ms BIGINT NOT NULL,
+  published_at_ms BIGINT NULL,
+  last_error VARCHAR(255) NULL,
+  UNIQUE KEY uq_outbox_event (event_id),
+  INDEX idx_outbox_due (status, available_at_ms, seq),
+  INDEX idx_outbox_cleanup (status, created_at_ms)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

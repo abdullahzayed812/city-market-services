@@ -9,8 +9,8 @@ permission-checked, audited in the same transaction, and visible on the public e
   `/api/v1/marketing/admin/app-experience/...` (nginx and the dev api-gateway strip `/api/v1/marketing`).
 - Callers: the admin web and mobile apps, directly, with the admin's own access token.
   admin-service is not in the path: a service token can't carry a person's permissions.
-- No schema change. Uses the P1-03 tables `app_experience_configs`, `app_experience_rules`
-  and `admin_audit_log` as they are.
+- No schema change of its own. Uses the P1-03 tables `app_experience_configs`, `app_experience_rules`
+  and `admin_audit_log` as they are (P1-07 added the state and outbox tables its writes now fill).
 
 ## 1. Authorization
 
@@ -301,11 +301,13 @@ After the commit (never before, never inside the transaction):
      before the commit could still store them, for one 30 s TTL. After a database reset the
      fence can be higher than the new versions for up to 1 h: snapshot writes are then
      refused and reads go to MySQL (slower, never wrong).
-2. **RabbitMQ** (best effort; a broker failure never fails the request):
-   `APP_CONFIG_CHANGED {appKey, configVersion}` and
-   `ADMIN_DATA_CHANGED {resource: "app-experience", resourceId, action, appKey, actorUserId}`.
-   Neither carries a reason or content. Routing `APP_CONFIG_CHANGED` to the apps' sockets is
-   P1-07; until then the websocket-gateway's generic rule delivers it to admin sockets only.
+2. **Events** (P1-07, `docs/mem-app-experience-scheduler.md`): `APP_CONFIG_CHANGED {appKey, configVersion, trigger: "ADMIN"}`
+   and `ADMIN_DATA_CHANGED {resource: "app-experience", resourceId, action, appKey, actorUserId}`
+   are inserted into the event outbox **inside the write's transaction** (with the app's new
+   effective state), and published after the cache step on a RabbitMQ confirm channel. A broker
+   failure never fails the request: the events stay in the outbox and the relay publishes them
+   (at least once, same event ids). Neither carries a reason or content. The websocket-gateway
+   routes `APP_CONFIG_CHANGED` to the affected app's sockets and `ADMIN_DATA_CHANGED` to admins.
 
 Permission decisions are never cached (§1).
 

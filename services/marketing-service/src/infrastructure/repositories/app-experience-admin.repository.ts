@@ -12,6 +12,9 @@ import {
   RuleFields,
 } from "../../core/entities/app-experience-admin.entity";
 import { AppExperienceAdminTx, IAppExperienceAdminRepository, RuleListFilter } from "../../core/interfaces/app-experience-admin.repository";
+import { AppExperienceRule } from "../../core/entities/app-experience-rule.entity";
+import { EffectiveStateRecord, OutboxEvent, StateChangedBy } from "../../core/entities/app-experience-events.entity";
+import { LIVE_RULES_SQL, liveRulesParams, toLiveRule } from "./app-experience-rule.repository";
 
 // Instants: read with UNIX_TIMESTAMP() and written with FROM_UNIXTIME(), inside a session
 // pinned to UTC for the transaction (see transaction()), so neither the MySQL session zone
@@ -255,7 +258,86 @@ class MySqlAppExperienceAdminTx implements AppExperienceAdminTx {
     );
     return Number(row.n);
   }
+
+  async tryLockConfig(appKey: AppExperienceKey): Promise<AdminAppConfig | "locked" | null> {
+    const [rows] = await this.conn.query<RowDataPacket[]>(
+      `SELECT ${CONFIG_COLUMNS} FROM app_experience_configs WHERE app_key = ? FOR UPDATE SKIP LOCKED`,
+      [appKey],
+    );
+    if (rows[0]) return toConfig(rows[0]);
+    // Empty: either the row is locked by someone else, or it doesn't exist
+    const [exists] = await this.conn.query<RowDataPacket[]>(`SELECT 1 AS x FROM app_experience_configs WHERE app_key = ?`, [appKey]);
+    return exists.length > 0 ? "locked" : null;
+  }
+
+  async readConfig(appKey: AppExperienceKey): Promise<AdminAppConfig | null> {
+    const [rows] = await this.conn.query<RowDataPacket[]>(`SELECT ${CONFIG_COLUMNS} FROM app_experience_configs WHERE app_key = ?`, [appKey]);
+    return rows[0] ? toConfig(rows[0]) : null;
+  }
+
+  async liveRules(appKey: AppExperienceKey, nowMs: number): Promise<AppExperienceRule[]> {
+    const [rows] = await this.conn.query<RowDataPacket[]>(LIVE_RULES_SQL, liveRulesParams(appKey, nowMs));
+    return rows.map(toLiveRule);
+  }
+
+  async getEffectiveState(appKey: AppExperienceKey): Promise<EffectiveStateRecord | null> {
+    const [rows] = await this.conn.query<RowDataPacket[]>(
+      `SELECT ${STATE_COLUMNS} FROM app_experience_effective_state WHERE app_key = ? FOR UPDATE`,
+      [appKey],
+    );
+    return rows[0] ? toState(rows[0]) : null;
+  }
+
+  async saveEffectiveState(s: EffectiveStateRecord): Promise<void> {
+    await this.conn.query(
+      `INSERT INTO app_experience_effective_state (${STATE_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON DUPLICATE KEY UPDATE fingerprint = VALUES(fingerprint), config_version = VALUES(config_version),
+         effective_mode = VALUES(effective_mode), effective_rule_id = VALUES(effective_rule_id),
+         announcement_rule_id = VALUES(announcement_rule_id), next_transition_at_ms = VALUES(next_transition_at_ms),
+         evaluated_at_ms = VALUES(evaluated_at_ms), changed_at_ms = VALUES(changed_at_ms), changed_by = VALUES(changed_by)`,
+      [
+        s.appKey,
+        s.fingerprint,
+        s.configVersion,
+        s.effectiveMode,
+        s.effectiveRuleId,
+        s.announcementRuleId,
+        s.nextTransitionAt,
+        s.evaluatedAt,
+        s.changedAt,
+        s.changedBy,
+      ],
+    );
+  }
+
+  async enqueueEvents(events: readonly OutboxEvent[]): Promise<void> {
+    for (const e of events) {
+      await this.conn.query(
+        `INSERT INTO app_experience_event_outbox (event_id, event_type, app_key, payload, available_at_ms, created_at_ms)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+        [e.eventId, e.type, e.appKey, JSON.stringify(e.payload), e.availableAt, e.createdAt],
+      );
+    }
+  }
 }
+
+const STATE_COLUMNS = `app_key, fingerprint, config_version, effective_mode, effective_rule_id, announcement_rule_id,
+  next_transition_at_ms, evaluated_at_ms, changed_at_ms, changed_by`;
+
+const msOrNull = (v: unknown): number | null => (v === null || v === undefined ? null : Number(v));
+
+const toState = (r: RowDataPacket): EffectiveStateRecord => ({
+  appKey: r.app_key as AppExperienceKey,
+  fingerprint: r.fingerprint,
+  configVersion: Number(r.config_version),
+  effectiveMode: r.effective_mode,
+  effectiveRuleId: r.effective_rule_id ?? null,
+  announcementRuleId: r.announcement_rule_id ?? null,
+  nextTransitionAt: msOrNull(r.next_transition_at_ms),
+  evaluatedAt: Number(r.evaluated_at_ms),
+  changedAt: Number(r.changed_at_ms),
+  changedBy: r.changed_by as StateChangedBy,
+});
 
 // Lock wait timeout, deadlock
 const CONFLICT_ERRNOS = new Set([1205, 1213]);
