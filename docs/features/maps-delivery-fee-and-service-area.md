@@ -2,7 +2,7 @@
 
 Date: 2026-10-16
 Status: plan — nothing in this document is implemented yet.
-Supersedes the order-only plan in `docs/service-area-geofencing.md` (that plan
+Supersedes the order-only plan in `docs/features/service-area-geofencing.md` (that plan
 predates the mobile map pickers and only blocked order creation).
 
 This document covers three connected problems:
@@ -732,5 +732,5 @@ on Google Maps and copy):
    browse but not order?
 5. **Places/Geocoding:** ship an API-restricted key in the app now, or build
    the backend `/geo/*` proxy first?
-6. Should `docs/service-area-geofencing.md` be deleted or kept as history once
+6. Should `docs/features/service-area-geofencing.md` be deleted or kept as history once
    this plan is accepted?

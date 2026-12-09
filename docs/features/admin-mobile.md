@@ -13,7 +13,7 @@ The Admin Web dashboard (`web/admin-dashboard`) is the source of truth. The Admi
 | Real-time, gateway | `websocket-gateway` sends **every** RabbitMQ event to room `role:ADMIN`. | Missing events: freelancer sign-up, office sign-up, new/edited product proposals, and every admin-made change (categories, tiers, settlements, users, ...). Admin-service didn't publish anything. |
 | Notifications | `notification-service` stores notifications and sends FCM to customers, vendors, couriers, office managers. | Admins never got a notification. `device_tokens.app_type` has no `ADMIN`. `PATCH /notifications/:id/read` doesn't check the owner, so any user could mark anyone's notification read. No way to unregister a device on logout. Redelivered RabbitMQ messages create duplicate notifications. Read state isn't pushed to other devices. |
 | Web notification UI | None (no bell, no list). Settings page is "Coming soon". | |
-| Docs | `docs/notification-system.md` lists `ORDER_CREATED → Vendor` and `ORDER_CONFIRMED → Customer`; the code uses `VENDOR_ORDER_CREATED → vendor` and `VENDOR_ORDER_CONFIRMED → customer`. The device-token body also needs `appType`. | Doc is out of date. |
+| Docs | `docs/architecture/notification-system.md` lists `ORDER_CREATED → Vendor` and `ORDER_CONFIRMED → Customer`; the code uses `VENDOR_ORDER_CREATED → vendor` and `VENDOR_ORDER_CONFIRMED → customer`. The device-token body also needs `appType`. | Doc is out of date. |
 | Unused web API | `adminApi.getDeliveries`, `adminApi.updateOrderStatus`, `/admin/couriers/available` exist but no web screen uses them. | Not in the web app, so not a parity requirement. |
 
 ## 2. Route-to-mobile parity matrix

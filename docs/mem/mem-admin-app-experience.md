@@ -3,7 +3,7 @@
 How ADMIN users manage App Experience Control: each app's baseline (minimum and latest
 versions, store links), its emergency switch, and its scheduled rules. Every write is
 permission-checked, audited in the same transaction, and visible on the public endpoint
-(`docs/mem-public-app-config.md`) as soon as it commits.
+(`docs/mem/mem-public-app-config.md`) as soon as it commits.
 
 - Service: `marketing-service`, routes under `/admin/app-experience`. Public URL:
   `/api/v1/marketing/admin/app-experience/...` (nginx and the dev api-gateway strip `/api/v1/marketing`).
@@ -22,7 +22,7 @@ Every request goes through, in order:
 3. The endpoint's permission guard (table below), via the P1-06 cross-service verifier:
    the token's `perms` claim is checked first, then auth-service confirms **on every
    request**, from auth_db, that the session is live and the permission is still held
-   (`docs/mem-admin-permissions.md` §10). Nothing is cached.
+   (`docs/mem/mem-admin-permissions.md` §10). Nothing is cached.
 
 | Permission | Grants |
 |---|---|
@@ -64,6 +64,7 @@ and `Cache-Control: no-store`.
 | `POST /:appKey/emergency` | `APP_EMERGENCY` | `{mode, reason, blockNewWork?}` (§4) | 200 `{config, …}`, `emergency_activated` |
 | `DELETE /:appKey/emergency` | `APP_EMERGENCY` | `{reason}` | 200 `{config, …}`, `emergency_deactivated` |
 | `GET /:appKey/audit?limit=` | either | limit 1–200, default 50 | 200 `{entries}` (baseline and emergency trail, newest first) |
+| `GET /:appKey/history?limit=` | either | limit 1–200, default 50 | 200 `{entries}`: the app's baseline/emergency entries **and** the entries of every rule of that app, newest first (read-only; added for the admin apps, [admin-mem-management.md](../admin/admin-mem-management.md)) |
 | `GET /:appKey/preview?platform=&version=&at=&includeRuleId=` | either | §6 | 200 `{at, includedRuleIds, response}` |
 | `GET /:appKey/rules?status=&limit=&offset=` | either | status DRAFT/SCHEDULED/CANCELLED; limit 1–200 (50); offset 0–100000 | 200 `{rules, total, limit, offset}`, newest start first, every status |
 | `POST /:appKey/rules` | `APP_CONTROL` | rule (§5) | 201 `{rule, configVersion, cacheInvalidated}`, `rule_created` |
@@ -301,7 +302,7 @@ After the commit (never before, never inside the transaction):
      before the commit could still store them, for one 30 s TTL. After a database reset the
      fence can be higher than the new versions for up to 1 h: snapshot writes are then
      refused and reads go to MySQL (slower, never wrong).
-2. **Events** (P1-07, `docs/mem-app-experience-scheduler.md`): `APP_CONFIG_CHANGED {appKey, configVersion, trigger: "ADMIN"}`
+2. **Events** (P1-07, `docs/mem/mem-app-experience-scheduler.md`): `APP_CONFIG_CHANGED {appKey, configVersion, trigger: "ADMIN"}`
    and `ADMIN_DATA_CHANGED {resource: "app-experience", resourceId, action, appKey, actorUserId}`
    are inserted into the event outbox **inside the write's transaction** (with the app's new
    effective state), and published after the cache step on a RabbitMQ confirm channel. A broker

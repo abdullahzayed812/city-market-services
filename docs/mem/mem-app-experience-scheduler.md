@@ -2,7 +2,7 @@
 
 How connected apps learn that their App Experience configuration changed, both through admin
 writes (P1-06) and through scheduled rules starting or ending with no write at all. This
-complements the public endpoint (`docs/mem-public-app-config.md`); it does not replace it.
+complements the public endpoint (`docs/mem/mem-public-app-config.md`); it does not replace it.
 The public endpoint is correct on its own at any instant (it resolves per request from the
 current time). P1-07 only makes clients re-fetch promptly.
 

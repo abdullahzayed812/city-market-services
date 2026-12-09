@@ -2,7 +2,7 @@
 
 Status: plan only. Not started. Waiting for approval.
 Date: 2026-12-06. Base: `master` @ `5665718` + the pre-work auth fix (uncommitted).
-Inputs: `docs/marketing-experience-audit.md` (Phase 0 audit) and approved decisions D-1 … D-18.
+Inputs: `docs/mem/marketing-experience-audit.md` (Phase 0 audit) and approved decisions D-1 … D-18.
 
 ---
 
@@ -114,7 +114,7 @@ Legend: **Seq** = must follow its dependencies. **Par** = can run in parallel wi
 - **Risks:** low. Rebuild `shared/dist` and the mobile apps' copies.
 
 ### P1-02: Admin permissions in auth-service
-- **Status:** implemented 2026-12-06, uncommitted. See `docs/mem-admin-permissions.md`. F-7 not folded in (documented there).
+- **Status:** implemented 2026-12-06, committed in `dfaa841`. See `docs/mem/mem-admin-permissions.md`. F-7 not folded in (documented there).
 - **Objective:** granular, backend-enforced admin permissions with an audit trail.
 - **Backend:** auth `schema.sql` (+2 tables), repository, `perms` claim at login/refresh, endpoints `GET /admin/permissions/me`, `GET /admin/users/:id/permissions`, `PUT /admin/users/:id/permissions {permissions[], reason}` (`requirePermission(ADMIN_PERMISSIONS_MANAGE)`, can't remove own `ADMIN_PERMISSIONS_MANAGE` if last holder), shared `requirePermission` middleware, seed grants all to the seed admin. Revoking any permission also revokes that admin's sessions (forces a re-login, which bounds the stale-claim window to the access-token lifetime). Fold in F-7.
 - **DB:** `admin_permissions`, `admin_permission_audit` (auth_db, reset).
@@ -144,7 +144,7 @@ Legend: **Seq** = must follow its dependencies. **Par** = can run in parallel wi
 - **Risks:** nginx location ordering mistakes. The curl matrix is the guard.
 
 ### P1-05: App Experience read path (public endpoint and cache)
-- **Status:** implemented 2026-12-06, uncommitted. API contract: `docs/mem-public-app-config.md`.
+- **Status:** implemented 2026-12-06, committed in `dfaa841`. API contract: `docs/mem/mem-public-app-config.md`.
 - **Objective:** a fast, cacheable, correct public config endpoint.
 - **Backend:** repositories. `GET /public/app-config/:appKey?platform=&version=` mounted **before** `authenticate`. Response `{appKey, configVersion, serverTime, effective:{mode, blocking, blockNewWork, allowActiveWork, content?, forceUpdate?:{minVersion, storeUrl}}, announcement?, upcoming[], nextTransitionAt, maxStaleSeconds}`. ETag = hash of the resolved payload minus `serverTime`, `If-None-Match` → 304. `Cache-Control: public, max-age=30`. Redis `mem:appcfg:{key}` holds config + active/upcoming rules (not the per-version result), TTL `min(30 s, nextTransitionAt − now)`, deleted on write. Redis down → read DB (log warn). Unknown appKey → 404. Bad platform/version → treated as unknown (fail open), never 500.
 - **Deps:** P1-01, P1-03. **Par:** P1-04, P1-06.
@@ -153,8 +153,8 @@ Legend: **Seq** = must follow its dependencies. **Par** = can run in parallel wi
 - **Risks:** clock skew between hosts. Rely on NTP-synced server clocks; the resolver takes `now` once per request.
 
 ### P1-06: Admin App Control API and audit
-- **Prerequisite done 2026-12-06 (uncommitted):** cross-service permission verification (marketing-service → auth-service `POST /internal/admin-permissions/check`, live auth_db check, no cache; edge blocks for `/api/v1/auth/internal`). See `docs/mem-admin-permissions.md` §10.
-- **Status:** implemented 2026-12-07, uncommitted. API, validation, status model, audit and cache behaviour: `docs/mem-admin-app-experience.md`. Deviations from the bullets below: no `idempotency` middleware (every write requires `expectedConfigVersion`, checked under the app's row lock, so a retry gets 409 rather than a second change; final review 2026-12-07); rule cancel is `DELETE …/rules/:id` and scheduling is `POST …/rules/:id/schedule`; the audit read is per app and per rule (`GET …/:appKey/audit`, `GET …/rules/:id/audit`) instead of a generic `GET /admin/audit`; emergency activation while one is already on → 409 (deactivate first).
+- **Prerequisite done 2026-12-06 (committed in `dfaa841`):** cross-service permission verification (marketing-service → auth-service `POST /internal/admin-permissions/check`, live auth_db check, no cache; edge blocks for `/api/v1/auth/internal`). See `docs/mem/mem-admin-permissions.md` §10.
+- **Status:** implemented 2026-12-07, committed in `7092a29`. API, validation, status model, audit and cache behaviour: `docs/mem/mem-admin-app-experience.md`. Deviations from the bullets below: no `idempotency` middleware (every write requires `expectedConfigVersion`, checked under the app's row lock, so a retry gets 409 rather than a second change; final review 2026-12-07); rule cancel is `DELETE …/rules/:id` and scheduling is `POST …/rules/:id/schedule`; the audit read is per app and per rule (`GET …/:appKey/audit`, `GET …/rules/:id/audit`) instead of a generic `GET /admin/audit`; emergency activation while one is already on → 409 (deactivate first).
 - **Objective:** permission-gated, audited admin writes.
 - **Backend:** `GET /admin/app-experience` (any of APP_CONTROL/APP_EMERGENCY), `PUT /admin/app-experience/:appKey` baseline (APP_CONTROL), `POST/PUT/DELETE /admin/app-experience/:appKey/rules[/:id]` (APP_CONTROL; DELETE = status CANCELLED), `POST /admin/app-experience/:appKey/emergency {mode, reason, blockNewWork}` and `DELETE …/emergency {reason}` (APP_EMERGENCY; reason ≥ 10 chars, mandatory), `GET /admin/app-experience/:appKey/preview?platform&version&at`, `GET /admin/audit?entityType&entityId`. Validation: semver, https store URLs, `ends_at > starts_at`, ar+en title/body required for blocking/announcement content, COMING_SOON countdown optional. `idempotency` middleware on writes. Audit row + `config_version++` + Redis delete + `APP_CONFIG_CHANGED` publish (after commit) on every change. ADMIN realtime (`ADMIN_DATA_CHANGED`) so other admin screens refresh.
 - **DB:** uses §2.2 tables.
@@ -168,9 +168,10 @@ Legend: **Seq** = must follow its dependencies. **Par** = can run in parallel wi
 - **Deps:** P1-05, P1-06. **Par:** P1-08.
 - **Acceptance:** with the worker stopped, the public endpoint is still correct (time-based read). The reconciler alone publishes the edge within 60 s. With the worker running, within ~1 s. No duplicate publish for the same state.
 - **Tests:** reconciler unit test with fake clock and fake bus. websocket-gateway event routing test (existing `__tests__` pattern).
-- **Status:** implemented 2026-12-07, uncommitted. See `docs/mem-app-experience-scheduler.md`. Deviation from the sketch above: no BullMQ jobs and no Redis hash. A MySQL-backed reconciler (next-boundary timer + 30 s poll, `FOR UPDATE SKIP LOCKED`, last-announced state row) plus a transactional event outbox published on a RabbitMQ confirm channel (at least once, same event ids), so duplicates are controlled by the database and nothing committed is lost while the broker is down. App rooms are server-assigned from the token role (courier sockets get both COURIER and FREE_COURIER, as planned).
+- **Status:** implemented 2026-12-07, committed in `a5d0ac8`. See `docs/mem/mem-app-experience-scheduler.md`. Deviation from the sketch above: no BullMQ jobs and no Redis hash. A MySQL-backed reconciler (next-boundary timer + 30 s poll, `FOR UPDATE SKIP LOCKED`, last-announced state row) plus a transactional event outbox published on a RabbitMQ confirm channel (at least once, same event ids), so duplicates are controlled by the database and nothing committed is lost while the broker is down. App rooms are server-assigned from the token role (courier sockets get both COURIER and FREE_COURIER, as planned).
 
 ### P1-08: Backend enforcement of `block_new_work`
+- **Status (2026-12-08):** P1-08.1 to P1-08.9 and the review remediation implemented and tested (unit, in-memory integration, disposable MySQL), uncommitted; not yet verified on the running stack (P1-17). Audit `docs/mem/mem-p1-08-backend-enforcement-audit.md`; implementation notes, approved decisions (D-A..D-K, schema) and the operations runbook `docs/mem/mem-p1-08-backend-enforcement.md`. Differences from the sketch below: availability comes from marketing `GET /internal/app-availability/:appKey` → `{blockNewWork, mode, source, ruleId, evaluatedAt, nextTransitionAt, blockStartedAt}` (scope `order` → CUSTOMER only, `delivery` → FREE_COURIER only); the client caches ≤ 5 s capped at `nextTransitionAt`, no RabbitMQ invalidation (audit M-1); on error it uses Last-Known-Good ≤ 10 min bounded by the next transition, then fails open (D-B); freelance claims during a FREE_COURIER block are allowed only for orders provably created before the block began (`createdAt + 1 s <= blockStartedAt`, D-D), refused when the block start is unknown (D-K); new freelance job notifications are suppressed during a FREE_COURIER block (D-G); rollout switch `APP_AVAILABILITY_ENFORCEMENT=off|shadow|on`, default and fallback `shadow` (D-I); compose sets `MARKETING_SERVICE_URL=http://marketing-service:3013` for order-service and delivery-service.
 - **Objective:** a stale or modified client can't create new work during maintenance.
 - **Backend:** marketing `GET /internal/app-availability/:appKey` → `{blockNewWork, mode}` (requireScope `order`,`delivery`). Shared `AppAvailabilityClient` (service token, in-process cache 15 s, invalidated on `APP_CONFIG_CHANGED` via RabbitMQ, **fail open** on error/timeout 1 s with a warn log). order-service `POST /orders`: role must be CUSTOMER (F-8), then CUSTOMER availability → `503 app_unavailable` (+`Retry-After`). delivery-service `claimDelivery`: FREELANCE courier → FREE_COURIER availability. Check before the transaction.
 - **Deps:** P1-05 (+P1-07 for fast invalidation). **Par:** P1-06, P1-07.
