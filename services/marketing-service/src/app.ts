@@ -24,6 +24,10 @@ import { EventBus } from "./infrastructure/messaging/marketing-event.publisher";
 import { IEventOutboxRepository } from "./core/interfaces/event-outbox.repository";
 import { EventOutboxRepository } from "./infrastructure/repositories/event-outbox.repository";
 import { EventDispatcher, OutboxRelay } from "./application/services/event-relay.service";
+import { IAppAvailabilityRepository } from "./core/interfaces/app-availability.repository";
+import { AppAvailabilityRepository } from "./infrastructure/repositories/app-availability.repository";
+import { AppAvailabilityService } from "./application/services/app-availability.service";
+import { AppAvailabilityController } from "./presentation/controllers/app-availability.controller";
 
 export interface AppDependencies {
   db: Pick<IDatabase, "getPool">;
@@ -43,6 +47,8 @@ export interface AppDependencies {
     rules: IAppExperienceRuleRepository;
     admin?: IAppExperienceAdminRepository;
     outbox?: IEventOutboxRepository;
+    /** P1-08.2 internal availability reads. */
+    availability?: IAppAvailabilityRepository;
   };
   /**
    * Publishes the App Experience events of committed admin writes (P1-07; server.ts passes
@@ -61,7 +67,7 @@ export interface AppDependencies {
 
 // The service's HTTP surface: health, then the three route categories, each with its own
 // guard (see route-categories.ts). /public serves the app config (P1-05), /admin the App
-// Experience admin API (P1-06); the internal endpoints are added by later Phase 01 tasks.
+// Experience admin API (P1-06), /internal the new-work availability check (P1-08.2).
 export const DEFAULT_PUBLIC_RATE_LIMIT = { max: 300, windowMs: 60_000 };
 
 // express.json() failures are client errors, not 500s: malformed JSON → 400, too large → 413
@@ -103,6 +109,11 @@ export const createApp = ({
     cors({
       origin: process.env.ALLOWED_ORIGINS ? process.env.ALLOWED_ORIGINS.split(",") : true,
       credentials: true,
+      // MEM P1-18: cross-origin web apps (vendor./delivery. dashboards) read these two on the
+      // public app config: ETag (cache identity) and Retry-After (429/503 backoff). Nothing else is
+      // exposed; origins, credentials and allowed request headers are unchanged (the X-App-* request
+      // headers are already accepted: cors() reflects Access-Control-Request-Headers).
+      exposedHeaders: ["ETag", "Retry-After"],
     }),
   );
   app.use(express.json({ limit: "100kb" }));
@@ -129,7 +140,10 @@ export const createApp = ({
     secondInvalidationDelayMs,
   });
   app.use("/admin", createAdminRoutes(permissionVerifier, new AppExperienceAdminController(adminService), extraRoutes.admin));
-  app.use("/internal", createInternalRoutes(permissionVerifier, extraRoutes.internal));
+  const availability = new AppAvailabilityController(
+    new AppAvailabilityService({ repo: repos.availability ?? new AppAvailabilityRepository(db), clock }),
+  );
+  app.use("/internal", createInternalRoutes(permissionVerifier, extraRoutes.internal, availability));
 
   // Everything below requires a user or service token
   app.use(authenticate);

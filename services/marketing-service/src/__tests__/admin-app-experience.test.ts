@@ -69,6 +69,7 @@ const endpoints = (appKey = AppExperienceKey.CUSTOMER) =>
     { method: "POST", path: `/admin/app-experience/${appKey}/emergency`, need: APP_EMERGENCY, body: { mode: "MAINTENANCE", reason: REASON } },
     { method: "DELETE", path: `/admin/app-experience/${appKey}/emergency`, need: APP_EMERGENCY, body: { reason: REASON } },
     { method: "GET", path: `/admin/app-experience/${appKey}/audit`, need: "read" },
+    { method: "GET", path: `/admin/app-experience/${appKey}/history`, need: "read" },
     { method: "GET", path: `/admin/app-experience/${appKey}/preview`, need: "read" },
     { method: "GET", path: `/admin/app-experience/${appKey}/rules`, need: "read" },
     { method: "POST", path: `/admin/app-experience/${appKey}/rules`, need: APP_CONTROL, body: announcement() },
@@ -1400,5 +1401,72 @@ describe("snapshot race: version fence", () => {
     const r = await publicCfg(KEY, "?platform=android&version=1.0.0");
     assert.equal(r.body.data.effective.mode, "FORCE_UPDATE");
     assert.equal(r.body.data.configVersion, 2);
+  });
+});
+
+// ===========================================================================
+// MEM admin integration: app-wide history (read-only view over the existing audit rows)
+
+describe("app history", () => {
+  setup();
+
+  const history = (appKey: AppExperienceKey, who: Admin, q = "") =>
+    h.call("GET", `/admin/app-experience/${appKey}/history${q}`, { token: who.token });
+
+  test("one app's config and rule entries, newest first; other apps never included", async () => {
+    const r1 = await createRule(AppExperienceKey.CUSTOMER, maintenance());
+    let v = (await h.call("GET", "/admin/app-experience/CUSTOMER", { token: control.token })).body.data.config.configVersion;
+    let r = await h.call("PUT", "/admin/app-experience/CUSTOMER", { token: control.token, body: { latestVersionAndroid: "3.0.0", expectedConfigVersion: v } });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    v = r.body.data.configVersion;
+    r = await h.call("POST", "/admin/app-experience/CUSTOMER/emergency", { token: emergency.token, body: { mode: "MAINTENANCE", reason: REASON, expectedConfigVersion: v } });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    await createRule(AppExperienceKey.MERCHANT, announcement());
+
+    for (const who of [control, emergency]) {
+      const res = await history(AppExperienceKey.CUSTOMER, who);
+      assert.equal(res.status, 200);
+      assert.equal(res.headers.get("cache-control"), "no-store");
+      const entries = res.body.data.entries;
+      assert.deepEqual(
+        entries.map((e: any) => e.action),
+        ["EMERGENCY_ACTIVATE", "APP_CONFIG_UPDATE", "RULE_CREATE"],
+      );
+      assert.equal(entries[2].entityType, "APP_EXPERIENCE_RULE");
+      assert.equal(entries[2].entityId, r1.id);
+      assert.equal(entries[0].reason, REASON);
+      assert.equal(entries[1].before.latestVersionAndroid, null);
+      assert.equal(entries[1].after.latestVersionAndroid, "3.0.0");
+      for (const e of entries) {
+        assert.ok(e.after.configVersion >= 1, "configVersion recorded");
+        assert.ok(!JSON.stringify(e).toLowerCase().includes("bearer"), "no token");
+      }
+    }
+    const merchant = (await history(AppExperienceKey.MERCHANT, control)).body.data.entries;
+    assert.deepEqual(merchant.map((e: any) => e.action), ["RULE_CREATE"]);
+    assert.equal((await history(AppExperienceKey.COURIER, control)).body.data.entries.length, 0);
+  });
+
+  test("limit 1–200 (default 50); unknown app → 404; nothing written or published", async () => {
+    for (let i = 0; i < 3; i++) await createRule(AppExperienceKey.CUSTOMER, announcement({ titleEn: `n${i}` }));
+    const auditBefore = h.store.audit.length;
+    const outboxBefore = h.store.outbox.length;
+    assert.equal((await history(AppExperienceKey.CUSTOMER, control, "?limit=2")).body.data.entries.length, 2);
+    assert.equal((await history(AppExperienceKey.CUSTOMER, control)).body.data.entries.length, 3);
+    for (const bad of ["0", "201", "x", "-1"]) {
+      assert.equal((await history(AppExperienceKey.CUSTOMER, control, `?limit=${bad}`)).status, 400, bad);
+    }
+    const unknown = await h.call("GET", "/admin/app-experience/ADMIN/history", { token: control.token });
+    assert.equal(unknown.status, 404);
+    assert.equal(unknown.body.message, "unknown_app_key");
+    assert.equal(h.store.audit.length, auditBefore);
+    assert.equal(h.store.outbox.length, outboxBefore);
+  });
+
+  test("only GET: the history can't be written, edited or deleted through the API", async () => {
+    for (const method of ["POST", "PUT", "PATCH", "DELETE"]) {
+      const r = await h.call(method, "/admin/app-experience/CUSTOMER/history", { token: control.token, body: { expectedConfigVersion: 1 } });
+      assert.ok(r.status === 404 || r.status === 405, `${method} → ${r.status}`);
+    }
   });
 });

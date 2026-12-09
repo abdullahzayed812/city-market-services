@@ -212,6 +212,7 @@
   "vendor_profile_required": "Register your store first.",
   "not_your_store": "This belongs to another store.",
   "insufficient_permissions": "You don't have permission to do this.",
+  "app_unavailable": "New orders and requests are paused right now. Anything already in progress isn't affected. Please try again later.",
   "vendor_application_not_editable": "This application can no longer be edited.",
   "vendor_name_owner_address_required": "Store name, owner name and address are required.",
   "vendor_field_too_long": "One of the fields is too long.",

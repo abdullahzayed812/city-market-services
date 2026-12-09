@@ -3,6 +3,7 @@ import { AdminPermission } from "@city-market/shared";
 import { authenticate, PermissionVerifier, requirePermission } from "@city-market/shared/node";
 import { PublicAppConfigController } from "../controllers/public-app-config.controller";
 import { AppExperienceAdminController } from "../controllers/app-experience-admin.controller";
+import { AppAvailabilityController } from "../controllers/app-availability.controller";
 import { publicRateLimit, PublicRateLimitOptions } from "../middlewares/public-rate-limit.middleware";
 import { requireAdminUser, requireAnyPermission, requireServiceScope } from "../middlewares/access.middleware";
 import { notFound } from "../middlewares/not-found.middleware";
@@ -97,6 +98,8 @@ export const createAdminRoutes = (
     router.post(`${base}/:appKey/emergency`, emergency, c.activateEmergency);
     router.delete(`${base}/:appKey/emergency`, emergency, c.deactivateEmergency);
     router.get(`${base}/:appKey/audit`, read, c.configAudit);
+    // Read-only, either permission: the app's config and rule audit entries in one timeline
+    router.get(`${base}/:appKey/history`, read, c.appHistory);
     router.get(`${base}/:appKey/preview`, read, c.preview);
     router.get(`${base}/:appKey/rules`, read, c.listRules);
     router.post(`${base}/:appKey/rules`, control, c.createRule);
@@ -113,10 +116,20 @@ export const createAdminRoutes = (
   return router;
 };
 
-/** /internal/*: service tokens with one of INTERNAL_CALLER_SCOPES only. Never routed by the edge. */
-export const createInternalRoutes = (permissionVerifier: PermissionVerifier, extra?: ExtraRoutes["internal"]): Router => {
+/**
+ * /internal/*: service tokens with one of INTERNAL_CALLER_SCOPES only. Never routed by the edge.
+ *
+ * - GET /app-availability/:appKey (P1-08.2): new-work availability for backend enforcement.
+ *   Narrowed per scope by the controller: order → CUSTOMER, delivery → FREE_COURIER only.
+ */
+export const createInternalRoutes = (
+  permissionVerifier: PermissionVerifier,
+  extra?: ExtraRoutes["internal"],
+  availability?: AppAvailabilityController,
+): Router => {
   const router = Router();
   router.use(authenticate, requireServiceScope(...INTERNAL_CALLER_SCOPES));
+  if (availability) router.get("/app-availability/:appKey", availability.get);
   extra?.(router, { permissionVerifier });
   router.use(notFound);
   return router;

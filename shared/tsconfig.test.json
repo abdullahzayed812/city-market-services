@@ -7,6 +7,6 @@
     "declarationMap": false,
     "types": ["node"]
   },
-  "include": ["src/utils/app-experience/**/*", "src/node/utils/secret-validation.ts", "src/node/utils/__tests__/**/*", "src/node/middlewares/permission.middleware.ts", "src/node/middlewares/__tests__/**/*", "src/node/__tests__/**/*"],
+  "include": ["src/utils/app-experience/**/*", "src/node/utils/secret-validation.ts", "src/node/utils/__tests__/**/*", "src/node/middlewares/permission.middleware.ts", "src/node/middlewares/__tests__/**/*", "src/node/__tests__/**/*", "src/web/**/*"],
   "exclude": ["node_modules", "dist", "build"]
 }

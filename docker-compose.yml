@@ -329,6 +329,9 @@ services:
       ORDER_SERVICE_CLIENT_ID: order-service-id
       ORDER_SERVICE_CLIENT_SECRET: ${ORDER_SERVICE_CLIENT_SECRET:?ORDER_SERVICE_CLIENT_SECRET must be set in .env}
       ORDER_CONFIRMATION_TIMEOUT_MINUTES: ${ORDER_CONFIRMATION_TIMEOUT_MINUTES:-2}
+      # MEM P1-08: app availability (marketing internal endpoint). off | shadow | on; unset/invalid → shadow
+      MARKETING_SERVICE_URL: http://marketing-service:3013
+      APP_AVAILABILITY_ENFORCEMENT: ${APP_AVAILABILITY_ENFORCEMENT:-shadow}
       JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?JWT_ACCESS_SECRET must be set in .env}
       JWT_SERVICE_ACCESS_SECRET: ${JWT_SERVICE_ACCESS_SECRET:?JWT_SERVICE_ACCESS_SECRET must be set in .env}
       RABBITMQ_URL: amqp://${RABBITMQ_USER:-guest}:${RABBITMQ_PASSWORD:-guest}@rabbitmq:5672
@@ -361,6 +364,9 @@ services:
       FREELANCE_RADIUS_KM: ${FREELANCE_RADIUS_KM:-5}
       FREELANCE_MAX_CASH_HELD: ${FREELANCE_MAX_CASH_HELD:-2000}
       COURIER_LOCATION_STALE_MINUTES: ${COURIER_LOCATION_STALE_MINUTES:-10}
+      # MEM P1-08: app availability (marketing internal endpoint). off | shadow | on; unset/invalid → shadow
+      MARKETING_SERVICE_URL: http://marketing-service:3013
+      APP_AVAILABILITY_ENFORCEMENT: ${APP_AVAILABILITY_ENFORCEMENT:-shadow}
       JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?JWT_ACCESS_SECRET must be set in .env}
       JWT_SERVICE_ACCESS_SECRET: ${JWT_SERVICE_ACCESS_SECRET:?JWT_SERVICE_ACCESS_SECRET must be set in .env}
       RABBITMQ_URL: amqp://${RABBITMQ_USER:-guest}:${RABBITMQ_PASSWORD:-guest}@rabbitmq:5672

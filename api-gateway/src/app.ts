@@ -31,6 +31,11 @@ export const createApp = () => {
     cors({
       origin: process.env.ALLOWED_ORIGINS ? process.env.ALLOWED_ORIGINS.split(",") : true,
       credentials: true,
+      // MEM P1-18: cross-origin web apps (vendor./delivery. dashboards) read these two on the
+      // public app config: ETag (cache identity) and Retry-After (429/503 backoff). Nothing else is
+      // exposed; origins, credentials and allowed request headers are unchanged (the X-App-* request
+      // headers are already accepted: cors() reflects Access-Control-Request-Headers).
+      exposedHeaders: ["ETag", "Retry-After"],
     }),
   );
   app.use(express.json({ limit: "10mb" }));

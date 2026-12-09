@@ -67,4 +67,9 @@ export interface IAppExperienceAdminRepository {
   findRule(appKey: AppExperienceKey, ruleId: string): Promise<AdminRule | null>;
   /** Newest first. */
   listAudit(entityType: AuditEntityType, entityId: string, limit: number): Promise<AuditEntry[]>;
+  /**
+   * App-wide history (admin read-only view): the app's config entries and the entries of every
+   * rule of that app, newest first. Built from the existing audit rows only.
+   */
+  listAppHistory(appKey: AppExperienceKey, limit: number): Promise<AuditEntry[]>;
 }

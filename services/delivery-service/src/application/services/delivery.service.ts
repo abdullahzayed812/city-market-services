@@ -1,4 +1,5 @@
 import { randomUUID } from "crypto";
+import { FreelanceClaimGate } from "./freelance-claim-gate";
 import { PoolConnection } from "mysql2/promise";
 import { ICourierRepository, CourierListFilter } from "../../core/interfaces/courier.repository";
 import { DeliveryFeeSplit, IDeliveryRepository } from "../../core/interfaces/delivery.repository";
@@ -81,6 +82,8 @@ export class DeliveryService {
     private officeRepo: IDeliveryOfficeRepository,
     private dispatcher: FreelanceDispatcher,
     private ratingRepo: IDeliveryRatingRepository,
+    /** MEM P1-08.6: FREE_COURIER claim gate (D-D, D-K). Absent → no check (tests, tools). */
+    private claimGate?: FreelanceClaimGate,
   ) {}
 
   setSlaManager(slaManager: DeliverySlaManager): void {
@@ -1213,6 +1216,13 @@ export class DeliveryService {
 
     // Pool reads happen before the transaction (see createDeliveryFromOrder)
     const own = await this.requireCourier(userId);
+    if (this.claimGate) {
+      // While FREE_COURIER blockNewWork is on, only deliveries of orders placed before the
+      // block may be claimed (503 app_unavailable otherwise). Unknown ids fall through to the
+      // transaction's delivery_not_found.
+      const target = await this.deliveryRepo.findById(deliveryId);
+      if (target) await this.claimGate.assertClaimAllowed(own, target);
+    }
     await this.db.withTransaction(async (connection) => {
       courier = await this.courierRepo.findByIdForUpdate(own.id, connection);
       if (!courier) throw new NotFoundError("courier_not_found_by_user");

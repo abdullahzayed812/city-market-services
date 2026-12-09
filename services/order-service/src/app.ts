@@ -12,13 +12,20 @@ import { CatalogHttpClient } from "./infrastructure/http/catalog-http-client";
 import { VendorHttpClient } from "./infrastructure/http/vendor-http-client";
 import { UserHttpClient } from "./infrastructure/http/user-http-client";
 import { OrderPublisher } from "./infrastructure/messaging/OrderPublisher";
-import { EventType } from "@city-market/shared";
-import { errorHandler, Database, rabbitMQBus, authenticate, createSlaWorker } from "@city-market/shared/node";
+import { AppExperienceKey, EventType } from "@city-market/shared";
+import {
+  errorHandler,
+  Database,
+  rabbitMQBus,
+  authenticate,
+  createSlaWorker,
+  createAppAvailabilityClient,
+} from "@city-market/shared/node";
 import { DeliveryUpdatedConsumer } from "./application/events/delivery-updated.consumer";
 import { DeliveryCancelledByCourierConsumer } from "./application/events/delivery-cancelled-by-courier.consumer";
 import { StockReservedConsumer } from "./application/events/stock-reserved.consumer";
 import { StockRejectedConsumer } from "./application/events/stock-rejected.consumer";
-import { config } from "./config/env";
+import { config, orderServiceAuthenticator } from "./config/env";
 import { CommissionTierRepository } from "./infrastructure/repositories/commission-tier.repository";
 import { CommissionTierService } from "./application/services/commission-tier.service";
 import { CommissionTierController } from "./presentation/controllers/commission-tier.controller";
@@ -79,6 +86,11 @@ export const createApp = () => {
     commissionTierService,
     db,
     userClient,
+    // MEM P1-08.5: new orders are refused while CUSTOMER blockNewWork is on
+    createAppAvailabilityClient(
+      { url: config.marketingServiceUrl, enforcement: config.appAvailabilityEnforcement },
+      { appKey: AppExperienceKey.CUSTOMER, tokens: orderServiceAuthenticator, serviceName: "order-service" },
+    ),
   );
 
   const parsedRedisUrl = new URL(config.redisUrl || "redis://localhost:6379");

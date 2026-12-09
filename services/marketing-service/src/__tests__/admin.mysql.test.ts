@@ -328,6 +328,52 @@ describe("P1-06 admin API on MySQL", { skip: !host && "set MARKETING_TEST_DB_HOS
       await s.close();
     }
   });
+  test("app history (admin read view): the app's config and rule entries only, newest first, limit applied", async () => {
+    const s = await start();
+    const v0 = await configVersion("DELIVERY_OFFICE");
+    try {
+      const rule = (appKey: string) =>
+        s.call("POST", `/admin/app-experience/${appKey}/rules`, s.control.token, {
+          mode: "ANNOUNCEMENT", titleAr: "إعلان", titleEn: "Notice", bodyAr: "نص", bodyEn: "Body", startsAt: "2031-01-01T00:00:00Z", endsAt: "2031-01-02T00:00:00Z",
+        });
+      const a = (await rule("DELIVERY_OFFICE")).body.data.rule.id;
+      assert.equal((await s.call("POST", `/admin/app-experience/DELIVERY_OFFICE/rules/${a}/schedule`, s.control.token)).status, 200);
+      assert.equal((await s.call("PUT", "/admin/app-experience/DELIVERY_OFFICE", s.control.token, { latestVersionIos: "4.0.0" })).status, 200);
+      assert.equal((await s.call("POST", "/admin/app-experience/DELIVERY_OFFICE/emergency", s.emergency.token, { mode: "COMING_SOON", reason: REASON })).status, 200);
+      const other = (await rule("FREE_COURIER")).body.data.rule.id;
+
+      const res = await s.call("GET", "/admin/app-experience/DELIVERY_OFFICE/history", s.emergency.token);
+      assert.equal(res.status, 200);
+      const all = res.body.data.entries as any[];
+      // The database is shared with the other tests: look at this test's writes (versions after v0)
+      const entries = all.filter((e) => e.after.configVersion > v0);
+      assert.deepEqual(
+        [...entries].sort((x, y) => x.after.configVersion - y.after.configVersion).map((e) => e.action),
+        ["RULE_CREATE", "RULE_SCHEDULE", "APP_CONFIG_UPDATE", "EMERGENCY_ACTIVATE"],
+      );
+      for (let i = 1; i < entries.length; i++) assert.ok(Date.parse(entries[i - 1].createdAt) >= Date.parse(entries[i].createdAt), "newest first");
+      const doRules = new Set((await rows(`SELECT id FROM app_experience_rules WHERE app_key = 'DELIVERY_OFFICE'`)).map((r) => r.id));
+      assert.ok(all.every((e) => e.entityId === "DELIVERY_OFFICE" || doRules.has(e.entityId)), "only this app's config and rules");
+      assert.ok(!all.some((e) => e.entityId === other));
+      assert.equal(entries.find((e) => e.action === "EMERGENCY_ACTIVATE").reason, REASON);
+      // Same rows as the existing per-entity audit endpoints, nothing invented
+      const cfg = (await s.call("GET", "/admin/app-experience/DELIVERY_OFFICE/audit", s.control.token)).body.data.entries;
+      const rl = (await s.call("GET", `/admin/app-experience/DELIVERY_OFFICE/rules/${a}/audit`, s.control.token)).body.data.entries;
+      const mine = (xs: any[]) => new Set(xs.filter((e) => e.after.configVersion > v0).map((e) => e.id));
+      assert.deepEqual(new Set(entries.map((e) => e.id)), new Set([...mine(cfg), ...mine(rl)]));
+      const limited = (await s.call("GET", "/admin/app-experience/DELIVERY_OFFICE/history?limit=2", s.control.token)).body.data.entries;
+      assert.deepEqual(limited.map((e: any) => e.id), all.slice(0, 2).map((e) => e.id));
+      const fc = (await s.call("GET", "/admin/app-experience/FREE_COURIER/history", s.control.token)).body.data.entries as any[];
+      const fcRules = new Set((await rows(`SELECT id FROM app_experience_rules WHERE app_key = 'FREE_COURIER'`)).map((r) => r.id));
+      assert.equal(fc[0].entityId, other, "newest FREE_COURIER entry is its new rule");
+      assert.ok(fc.every((e) => e.entityId === "FREE_COURIER" || fcRules.has(e.entityId)));
+    } finally {
+      // Leave the shared test database as the next tests expect it
+      await s.call("DELETE", "/admin/app-experience/DELIVERY_OFFICE/emergency", s.emergency.token, { reason: REASON });
+      await s.close();
+    }
+  });
+
   // ---------------------------------------------------------------------------
   // Final review: required expectedConfigVersion on real transactions
 

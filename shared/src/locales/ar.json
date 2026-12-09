@@ -212,6 +212,7 @@
   "vendor_profile_required": "سجّل متجرك أولاً.",
   "not_your_store": "هذا يخص متجراً آخر.",
   "insufficient_permissions": "ليست لديك صلاحية للقيام بذلك.",
+  "app_unavailable": "الطلبات الجديدة متوقفة مؤقتاً الآن. ما هو قيد التنفيذ لن يتأثر. يرجى المحاولة لاحقاً.",
   "vendor_application_not_editable": "لم يعد بالإمكان تعديل هذا الطلب.",
   "vendor_name_owner_address_required": "اسم المتجر واسم المالك والعنوان مطلوبة.",
   "vendor_field_too_long": "أحد الحقول طويل جداً.",

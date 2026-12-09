@@ -27,6 +27,12 @@ import { DeliveryFeeCalculator } from "../utils/DeliveryFeeCalculator";
 import { CustomerOrderListFilter } from "../../core/interfaces/customer-order.repository";
 import { withTransactionAndEvents } from "../../infrastructure/messaging/after-commit";
 
+/** The CUSTOMER app availability gate (an AppAvailabilityClient for AppExperienceKey.CUSTOMER). */
+export interface NewOrderAvailability {
+  /** Throws AppUnavailableError while new orders are blocked (enforcement "on"). */
+  assertNewWorkAllowed(): Promise<unknown>;
+}
+
 export class OrderService {
   public stateManager: OrderStateManager;
   private creationManager: OrderCreationManager;
@@ -45,6 +51,8 @@ export class OrderService {
     private commissionTierService: CommissionTierService,
     private db: Database,
     private userClient: UserHttpClient,
+    /** MEM P1-08.5: CUSTOMER new-work availability. Absent → no check (tests, tools). */
+    private availability?: NewOrderAvailability,
   ) {
     this.stateManager = new OrderStateManager(customerOrderRepo, vendorOrderRepo, proposalRepo, statusHistoryRepo, publisher);
     this.proposalManager = new ProposalManager(
@@ -71,6 +79,9 @@ export class OrderService {
   }
 
   async createOrder(dto: CreateOrderDto, userId?: string): Promise<OrderWithItems> {
+    // First, before any other read or write: while CUSTOMER blockNewWork is on, no new order
+    // (503 app_unavailable). Work already in progress is never checked.
+    await this.availability?.assertNewWorkAllowed();
     if (userId) {
       const hasPenalty = await this.userClient.hasActivePenalty(userId);
       if (hasPenalty) throw new ValidationError("cod_blocked_due_to_penalty");

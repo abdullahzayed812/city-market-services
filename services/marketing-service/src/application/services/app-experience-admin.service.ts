@@ -25,7 +25,7 @@ import { AppExperienceAdminTx, IAppExperienceAdminRepository } from "../../core/
 import { IAppExperienceRuleRepository } from "../../core/interfaces/app-experience-rule.repository";
 import { ICache } from "../../core/interfaces/cache";
 import { StateChangedBy } from "../../core/entities/app-experience-events.entity";
-import { adminDataChangedEvent, appConfigChangedEvent, recordEffectiveState } from "./app-experience-state";
+import { adminDataChangedEvent, appConfigChangedEvent, carryBlockState, recordEffectiveState } from "./app-experience-state";
 import { EventDispatcher } from "./event-relay.service";
 import { PublicAppConfig, toPublicAppConfig } from "../dto/public-app-config.dto";
 import {
@@ -215,6 +215,11 @@ export class AppExperienceAdminService {
   async ruleAudit(appKey: AppExperienceKey, ruleId: string, limit: number) {
     await this.requireRule(appKey, ruleId);
     return (await this.deps.repo.listAudit(AuditEntityType.RULE, ruleId, limit)).map(auditView);
+  }
+
+  /** App-wide history: config and rule audit entries of this app, newest first (read-only). */
+  async appHistory(appKey: AppExperienceKey, limit: number) {
+    return (await this.deps.repo.listAppHistory(appKey, limit)).map(auditView);
   }
 
   /**
@@ -469,6 +474,8 @@ export class AppExperienceAdminService {
       }
       // Under the row lock: a retry of a write that already committed sees the bumped version
       if (expected !== config.configVersion) throw new AppError(409, "config_version_conflict");
+      // P1-08.2: the new-work block state just before this write, from the inputs as they are now
+      const blockBefore = await carryBlockState(tx, config, now);
       const out = await fn(tx, config, now);
       await tx.insertAudit({
         id: randomUUID(),
@@ -483,7 +490,7 @@ export class AppExperienceAdminService {
       // P1-07: what this write makes effective, so the scheduler doesn't announce it again
       const after = await tx.readConfig(appKey);
       if (!after) throw new Error(`config ${appKey} vanished inside its own transaction`);
-      await recordEffectiveState(tx, after, now, StateChangedBy.ADMIN);
+      await recordEffectiveState(tx, after, now, StateChangedBy.ADMIN, blockBefore);
       // Every committed admin write announces itself (as in P1-06): clients re-fetch, other
       // admin screens refresh. No reason or content in either event.
       const events = [

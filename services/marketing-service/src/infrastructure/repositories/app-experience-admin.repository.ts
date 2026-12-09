@@ -23,11 +23,11 @@ import { LIVE_RULES_SQL, liveRulesParams, toLiveRule } from "./app-experience-ru
 const epochMs = (v: unknown): number | null => (v === null || v === undefined ? null : Math.round(Number(v) * 1000));
 const seconds = (ms: number | null): number | null => (ms === null ? null : Math.floor(ms / 1000));
 
-const CONFIG_COLUMNS = `app_key, min_version_android, min_version_ios, latest_version_android, latest_version_ios,
+export const CONFIG_COLUMNS = `app_key, min_version_android, min_version_ios, latest_version_android, latest_version_ios,
   store_url_android, store_url_ios, emergency_mode, emergency_reason, emergency_block_new_work, emergency_set_by,
   UNIX_TIMESTAMP(emergency_set_at) AS emergency_set_at_s, config_version, updated_by, UNIX_TIMESTAMP(updated_at) AS updated_at_s`;
 
-const toConfig = (r: RowDataPacket): AdminAppConfig => ({
+export const toConfig = (r: RowDataPacket): AdminAppConfig => ({
   appKey: r.app_key as AppExperienceKey,
   minVersionAndroid: r.min_version_android ?? null,
   minVersionIos: r.min_version_ios ?? null,
@@ -290,11 +290,12 @@ class MySqlAppExperienceAdminTx implements AppExperienceAdminTx {
 
   async saveEffectiveState(s: EffectiveStateRecord): Promise<void> {
     await this.conn.query(
-      `INSERT INTO app_experience_effective_state (${STATE_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO app_experience_effective_state (${STATE_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON DUPLICATE KEY UPDATE fingerprint = VALUES(fingerprint), config_version = VALUES(config_version),
          effective_mode = VALUES(effective_mode), effective_rule_id = VALUES(effective_rule_id),
          announcement_rule_id = VALUES(announcement_rule_id), next_transition_at_ms = VALUES(next_transition_at_ms),
-         evaluated_at_ms = VALUES(evaluated_at_ms), changed_at_ms = VALUES(changed_at_ms), changed_by = VALUES(changed_by)`,
+         evaluated_at_ms = VALUES(evaluated_at_ms), changed_at_ms = VALUES(changed_at_ms), changed_by = VALUES(changed_by),
+         block_new_work = VALUES(block_new_work), block_started_at_ms = VALUES(block_started_at_ms)`,
       [
         s.appKey,
         s.fingerprint,
@@ -306,6 +307,8 @@ class MySqlAppExperienceAdminTx implements AppExperienceAdminTx {
         s.evaluatedAt,
         s.changedAt,
         s.changedBy,
+        s.blockNewWork,
+        s.blockNewWork ? s.blockStartedAt : null,
       ],
     );
   }
@@ -321,12 +324,12 @@ class MySqlAppExperienceAdminTx implements AppExperienceAdminTx {
   }
 }
 
-const STATE_COLUMNS = `app_key, fingerprint, config_version, effective_mode, effective_rule_id, announcement_rule_id,
-  next_transition_at_ms, evaluated_at_ms, changed_at_ms, changed_by`;
+export const STATE_COLUMNS = `app_key, fingerprint, config_version, effective_mode, effective_rule_id, announcement_rule_id,
+  next_transition_at_ms, evaluated_at_ms, changed_at_ms, changed_by, block_new_work, block_started_at_ms`;
 
 const msOrNull = (v: unknown): number | null => (v === null || v === undefined ? null : Number(v));
 
-const toState = (r: RowDataPacket): EffectiveStateRecord => ({
+export const toState = (r: RowDataPacket): EffectiveStateRecord => ({
   appKey: r.app_key as AppExperienceKey,
   fingerprint: r.fingerprint,
   configVersion: Number(r.config_version),
@@ -337,6 +340,8 @@ const toState = (r: RowDataPacket): EffectiveStateRecord => ({
   evaluatedAt: Number(r.evaluated_at_ms),
   changedAt: Number(r.changed_at_ms),
   changedBy: r.changed_by as StateChangedBy,
+  blockNewWork: r.block_new_work === null || r.block_new_work === undefined ? null : Boolean(r.block_new_work),
+  blockStartedAt: msOrNull(r.block_started_at_ms),
 });
 
 // Lock wait timeout, deadlock
@@ -414,6 +419,27 @@ export class AppExperienceAdminRepository implements IAppExperienceAdminReposito
          FROM admin_audit_log WHERE entity_type = ? AND entity_id = ?
         ORDER BY created_at DESC, id DESC LIMIT ?`,
       [entityType, entityId, limit],
+    );
+    return rows.map(toAudit);
+  }
+
+  async listAppHistory(appKey: AppExperienceKey, limit: number): Promise<AuditEntry[]> {
+    // Two index range reads (idx_audit_entity), each already bounded by the limit, merged here.
+    // A rule never changes app, so "the rules of this app" is exact for their whole trail.
+    const cols = `id, actor_user_id, actor_role, entity_type, entity_id, action, before_data, after_data, reason, ip, user_agent,
+              correlation_id, created_at, UNIX_TIMESTAMP(created_at) AS created_at_s`;
+    const [rows] = await this.db.getPool().query<RowDataPacket[]>(
+      `SELECT * FROM (
+         (SELECT ${cols} FROM admin_audit_log
+           WHERE entity_type = ? AND entity_id = ?
+           ORDER BY created_at DESC, id DESC LIMIT ?)
+         UNION ALL
+         (SELECT ${cols} FROM admin_audit_log
+           WHERE entity_type = ? AND entity_id IN (SELECT id FROM app_experience_rules WHERE app_key = ?)
+           ORDER BY created_at DESC, id DESC LIMIT ?)
+       ) h
+       ORDER BY h.created_at DESC, h.id DESC LIMIT ?`,
+      [AuditEntityType.APP_CONFIG, appKey, limit, AuditEntityType.RULE, appKey, limit, limit],
     );
     return rows.map(toAudit);
   }

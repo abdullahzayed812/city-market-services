@@ -18,6 +18,8 @@ export const config = ConfigLoader.load<{
   redisUrl: string;
   vendorConfirmationSlaMins: number;
   customerDecisionSlaMins: number;
+  marketingServiceUrl?: string;
+  appAvailabilityEnforcement?: string;
 }>({
   port: { env: "PORT", default: 3005 },
   dbHost: { env: "DB_HOST", default: "localhost" },
@@ -40,6 +42,11 @@ export const config = ConfigLoader.load<{
   redisUrl: { env: "REDIS_URL", default: "redis://localhost:6379" },
   vendorConfirmationSlaMins: { env: "VENDOR_CONFIRMATION_SLA_MINUTES", default: 10 },
   customerDecisionSlaMins: { env: "CUSTOMER_DECISION_SLA_MINUTES", default: 15 },
+  // MEM P1-08.5: CUSTOMER new-work availability (marketing-service /internal, scope "order")
+  // MEM P1-08: no defaults on purpose. Validated by resolveAvailabilitySettings (shared): a missing or
+  // invalid URL disables checks with a startup warning; a missing or invalid mode means "shadow".
+  marketingServiceUrl: { env: "MARKETING_SERVICE_URL" },
+  appAvailabilityEnforcement: { env: "APP_AVAILABILITY_ENFORCEMENT" },
 });
 
 export const orderServiceAuthenticator = new ServiceAuthenticator(

@@ -10,8 +10,9 @@ import {
   AppExperienceRuleStatus,
   BaseEvent,
 } from "@city-market/shared";
+import { IAppAvailabilityRepository } from "../../core/interfaces/app-availability.repository";
 import { createApp } from "../../app";
-import { AdminAppConfig, AdminRule, AuditEntry } from "../../core/entities/app-experience-admin.entity";
+import { AdminAppConfig, AdminRule, AuditEntityType, AuditEntry } from "../../core/entities/app-experience-admin.entity";
 import { EffectiveStateRecord, OutboxRow } from "../../core/entities/app-experience-events.entity";
 import { IEventOutboxRepository } from "../../core/interfaces/event-outbox.repository";
 import { AppExperienceAdminTx, IAppExperienceAdminRepository } from "../../core/interfaces/app-experience-admin.repository";
@@ -64,6 +65,8 @@ export interface Store {
   gateAfterRulesRead: Promise<void> | null;
   /** Resolved when a public read reaches a gate */
   onGate: (() => void) | null;
+  /** P1-08.2: the availability read fails */
+  failAvailability: boolean;
   /** Transactions committed / rolled back */
   commits: number;
   rollbacks: number;
@@ -83,6 +86,7 @@ export const newStore = (): Store => ({
   gateAfterConfigRead: null,
   gateAfterRulesRead: null,
   onGate: null,
+  failAvailability: false,
   commits: 0,
   rollbacks: 0,
 });
@@ -212,6 +216,12 @@ export const memoryAdminRepo = (s: Store): IAppExperienceAdminRepository => {
     async listAudit(type, id, limit) {
       return s.audit.filter((a) => a.entityType === type && a.entityId === id).reverse().slice(0, limit);
     },
+    async listAppHistory(k, limit) {
+      return s.audit
+        .filter((a) => (a.entityType === AuditEntityType.APP_CONFIG && a.entityId === k) || (a.entityType === AuditEntityType.RULE && s.rules.get(a.entityId)?.appKey === k))
+        .reverse()
+        .slice(0, limit);
+    },
   };
 };
 
@@ -254,6 +264,18 @@ export const memoryOutbox = (s: Store): IEventOutboxRepository & { taken: Set<nu
     },
   };
 };
+
+/** P1-08.2: the internal availability read over the same store (one consistent snapshot). */
+export const memoryAvailabilityRepo = (s: Store, opts: { fail?: () => boolean } = {}): IAppAvailabilityRepository => ({
+  async read(appKey, nowMs) {
+    if (opts.fail?.()) throw new Error("simulated database failure");
+    const c = s.configs.get(appKey);
+    if (!c) return null;
+    const st = s.state.get(appKey);
+    const state = st ? { ...st } : null;
+    return { config: { ...c }, state, rules: liveRulesOf(s, appKey, state ? Math.min(state.evaluatedAt, nowMs) : nowMs) };
+  },
+});
 
 /** The public read path's repositories over the same store. */
 export const publicRepos = (s: Store) => ({
@@ -415,7 +437,12 @@ export const startHarness = async (
     db: fakeDb("down"), // never used: repositories are injected
     cache,
     clock: () => store.now,
-    repositories: { ...publicRepos(store), admin: opts.repo ?? memoryAdminRepo(store), outbox: memoryOutbox(store) },
+    repositories: {
+      ...publicRepos(store),
+      admin: opts.repo ?? memoryAdminRepo(store),
+      outbox: memoryOutbox(store),
+      availability: memoryAvailabilityRepo(store, { fail: () => store.failAvailability }),
+    },
     publicRateLimit: { max: 100_000, windowMs: 60_000 },
     permissionVerifier: createAuthPermissionVerifier({
       authServiceUrl: "http://auth.test:3001",

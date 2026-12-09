@@ -2,13 +2,15 @@ import { Router } from "express";
 import { OrderController } from "../controllers/order.controller";
 import { authorize } from "@city-market/shared/node";
 import { UserRole } from "@city-market/shared";
+import { requireCustomerUser } from "../middlewares/customer-access";
 
 export const createOrderRoutes = (controller: OrderController): Router => {
   const router = Router();
 
   // Customer Routes
   router.get("/delivery-fee", controller.getDeliveryFeePreview);
-  router.post("/", controller.create);
+  // New orders: CUSTOMER user tokens only (P1-08.4); availability is checked in createOrder
+  router.post("/", requireCustomerUser, controller.create);
   router.get("/customer-orders", controller.getMyOrders);
   router.get("/customer-orders/:id", controller.getCustomerOrderById);
   // Service-to-service (authorize() lets service tokens through): delivery-service list enrichment

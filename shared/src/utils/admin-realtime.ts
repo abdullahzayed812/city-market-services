@@ -39,6 +39,8 @@ export const AdminQueryKeys = {
   deliveryRatings: "deliveryRatings",
   vendorReviews: "vendorReviews",
   notifications: "adminNotifications",
+  /** MEM admin screens (configs, previews, rules, history); must match MemAdminQueryKeys.root */
+  appExperience: "memAdmin",
 } as const;
 
 const K = AdminQueryKeys;
@@ -116,6 +118,8 @@ export const ADMIN_RESOURCE_INVALIDATIONS: Record<string, readonly string[]> = {
   "global-products": PRODUCTS,
   "commission-tiers": [K.commissionTiers],
   "delivery-fee-tiers": [K.deliveryFeeTiers],
+  // MEM: every admin write and every scheduler transition (actorUserId null)
+  "app-experience": [K.appExperience],
   settlements: [K.vendorSettlements, K.vendorPending],
   "delivery-settlements": DELIVERY_MONEY,
 };

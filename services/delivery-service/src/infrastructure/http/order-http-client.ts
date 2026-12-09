@@ -1,6 +1,7 @@
 import axios, { AxiosInstance } from "axios";
 import { CustomerOrderStatus, VendorOrderStatus } from "@city-market/shared";
 import { deliveryServiceAuthenticator } from "../../config/env"; // Import the authenticator
+import { parseOrderCreatedAt } from "../../application/services/freelance-claim-gate";
 
 export class OrderHttpClient {
   private readonly baseUrl: string;
@@ -32,6 +33,18 @@ export class OrderHttpClient {
       console.error(`Failed to fetch customer order ${orderId}:`, error.message);
       throw error;
     }
+  }
+
+  /**
+   * MEM P1-08.6: creation instant (epoch ms) of a customer order as order-service stores it,
+   * or null when the order or its createdAt is missing. Bounded (2 s): a freelance claim
+   * waits on it only during a FREE_COURIER block. Throws on transport errors.
+   */
+  async getCustomerOrderCreatedAt(orderId: string): Promise<number | null> {
+    const config = await this.getRequestConfig();
+    const response = await this.axiosInstance.get(`${this.baseUrl}/customer-orders/${encodeURIComponent(orderId)}`, { ...config, timeout: 2000 });
+    // Strict: ISO 8601 with an explicit zone only (MEM P1-08 D-D), never a local-time guess
+    return parseOrderCreatedAt(response?.data?.data?.order?.createdAt);
   }
 
   // One call for many orders (order-service POST /customer-orders/batch); ids it

@@ -22,6 +22,16 @@ export interface EffectiveStateRecord {
   evaluatedAt: number;
   changedAt: number;
   changedBy: StateChangedBy;
+  /**
+   * P1-08.2: versionless effective.blockNewWork at evaluatedAt. null = block tracking not
+   * initialized for this row (a row written before the column existed): treated as no history.
+   */
+  blockNewWork: boolean | null;
+  /**
+   * P1-08.2: start (epoch ms) of the current continuous block. null when not blocked, and
+   * also while blocked since an unknown instant (D-K: never guessed).
+   */
+  blockStartedAt: number | null;
 }
 
 /** An event to publish, as stored in app_experience_event_outbox. */

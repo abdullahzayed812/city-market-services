@@ -96,6 +96,12 @@ export class AppExperienceAdminController {
     res.json(ApiResponse.success({ entries: await this.service.configAudit(appKey, parseLimit(req.query.limit)) }));
   });
 
+  /** Admin history view (MEM admin integration): config + rule entries of one app, newest first. */
+  appHistory = wrap(async (req, res) => {
+    const appKey = appKeyOf(req);
+    res.json(ApiResponse.success({ entries: await this.service.appHistory(appKey, parseLimit(req.query.limit)) }));
+  });
+
   listRules = wrap(async (req, res) => {
     const appKey = appKeyOf(req);
     res.json(ApiResponse.success(await this.service.listRules(appKey, parseListQuery(req.query))));

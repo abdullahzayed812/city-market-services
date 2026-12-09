@@ -109,6 +109,14 @@ CREATE TABLE IF NOT EXISTS app_experience_effective_state (
   changed_at_ms BIGINT NOT NULL,
   -- ADMIN: recorded by an admin write; SCHEDULER: a rule boundary found by the reconciler
   changed_by ENUM('ADMIN', 'SCHEDULER') NOT NULL,
+  -- MEM P1-08.2: versionless effective blockNewWork at evaluated_at_ms. NULL = block tracking
+  -- not initialized for this row (a row from before these columns): treated as no history.
+  block_new_work BOOLEAN NULL DEFAULT NULL,
+  -- Start of the current continuous new-work block (epoch ms), kept across source changes
+  -- (maintenance → emergency, rule → rule). NULL when not blocked, and also while blocked
+  -- since an unknown instant (decision D-K: never guessed; freelance claims are refused).
+  block_started_at_ms BIGINT NULL DEFAULT NULL,
+  CONSTRAINT chk_app_state_block_start CHECK (block_started_at_ms IS NULL OR block_new_work = TRUE),
   CONSTRAINT fk_app_state_config FOREIGN KEY (app_key) REFERENCES app_experience_configs (app_key)
     ON UPDATE RESTRICT ON DELETE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

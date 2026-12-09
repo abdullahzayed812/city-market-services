@@ -18,10 +18,18 @@ import { CourierSettlementRepository } from "./infrastructure/repositories/couri
 import { DeliveryOfficeSettlementRepository } from "./infrastructure/repositories/delivery-office-settlement.repository";
 import { DeliveryOfficeRepository } from "./infrastructure/repositories/delivery-office.repository";
 import { DeliveryFeeTierRepository } from "./infrastructure/repositories/delivery-fee-tier.repository";
-import { errorHandler, Database, authenticate, rabbitMQBus, correlation, createSlaWorker } from "@city-market/shared/node";
+import {
+  errorHandler,
+  Database,
+  authenticate,
+  rabbitMQBus,
+  correlation,
+  createSlaWorker,
+  createAppAvailabilityClient,
+} from "@city-market/shared/node";
 import { DeliverySlaManager } from "./application/services/delivery-sla.manager";
 import { DeliverySlaWorker } from "./application/workers/sla.worker";
-import { EventType } from "@city-market/shared";
+import { AppExperienceKey, EventType } from "@city-market/shared";
 import { OrderReadyConsumer } from "./application/events/order-ready.consumer";
 import { OrderHttpClient } from "./infrastructure/http/order-http-client";
 import { VendorHttpClient } from "./infrastructure/http/vendor-http-client";
@@ -30,7 +38,8 @@ import { AuthHttpClient } from "./infrastructure/http/auth-http-client";
 import { FreelanceDispatcher } from "./application/services/freelance-dispatcher";
 import { DeliveryRatingRepository } from "./infrastructure/repositories/delivery-rating.repository";
 import { DeliveryPublisher } from "./infrastructure/messaging/DeliveryPublisher";
-import { config } from "./config/env";
+import { config, deliveryServiceAuthenticator } from "./config/env";
+import { FreelanceClaimGate } from "./application/services/freelance-claim-gate";
 
 export const createApp = () => {
   const app = express();
@@ -64,6 +73,13 @@ export const createApp = () => {
   const authClient = new AuthHttpClient(config.authServiceUrl);
   const publisher = new DeliveryPublisher(rabbitMQBus);
 
+  // MEM P1-08: FREE_COURIER availability, shared by the claim gate (D-D/D-K) and the
+  // new-job notification suppression (D-G). Settings validated, warnings logged at startup.
+  const freeCourierAvailability = createAppAvailabilityClient(
+    { url: config.marketingServiceUrl, enforcement: config.appAvailabilityEnforcement },
+    { appKey: AppExperienceKey.FREE_COURIER, tokens: deliveryServiceAuthenticator, serviceName: "delivery-service" },
+  );
+
   const dispatcher = new FreelanceDispatcher(
     {
       freelanceEnabled: config.freelanceEnabled,
@@ -74,6 +90,7 @@ export const createApp = () => {
     },
     courierRepo,
     publisher,
+    freeCourierAvailability,
   );
 
   const deliveryService = new DeliveryService(
@@ -89,6 +106,8 @@ export const createApp = () => {
     deliveryOfficeRepo,
     dispatcher,
     new DeliveryRatingRepository(db),
+    // MEM P1-08.6: freelance claims during a FREE_COURIER block (D-D, D-K)
+    new FreelanceClaimGate(freeCourierAvailability, orderClient),
   );
 
   const parsedRedisUrl = new URL(config.redisUrl || "redis://localhost:6379");

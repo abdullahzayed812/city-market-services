@@ -23,6 +23,8 @@ export const config = ConfigLoader.load<{
   freelanceRadiusKm: number;
   freelanceMaxCashHeld: number;
   courierLocationStaleMins: number;
+  marketingServiceUrl?: string;
+  appAvailabilityEnforcement?: string;
 }>({
   port: { env: "PORT", default: 3006 },
   dbHost: { env: "DB_HOST", default: "localhost" },
@@ -55,6 +57,11 @@ export const config = ConfigLoader.load<{
   freelanceMaxCashHeld: { env: "FREELANCE_MAX_CASH_HELD", default: 2000 },
   // Freelancers whose last location heartbeat is older than this aren't notified of new jobs
   courierLocationStaleMins: { env: "COURIER_LOCATION_STALE_MINUTES", default: 10 },
+  // MEM P1-08.6: FREE_COURIER new-work availability (marketing-service /internal, scope "delivery")
+  // MEM P1-08: no defaults on purpose. Validated by resolveAvailabilitySettings (shared): a missing or
+  // invalid URL disables checks with a startup warning; a missing or invalid mode means "shadow".
+  marketingServiceUrl: { env: "MARKETING_SERVICE_URL" },
+  appAvailabilityEnforcement: { env: "APP_AVAILABILITY_ENFORCEMENT" },
 });
 
 export const deliveryServiceAuthenticator = new ServiceAuthenticator(
