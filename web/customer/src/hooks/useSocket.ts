@@ -6,6 +6,7 @@ import { useNotificationStore } from '@/store/notificationStore';
 import { playNotificationSound } from '@/lib/notificationSound';
 import type { LiveNotification, SocketEventPayload } from '@/types';
 import { SOCKET_URL as WS_URL } from '@/lib/server-config';
+import { appExperience } from '@/lib/appExperience';
 
 // All events a CUSTOMER can receive
 const CUSTOMER_EVENTS = [
@@ -221,6 +222,11 @@ export function useSocket() {
     });
 
     socketRef.current = socket;
+
+    // App Experience: a config change for this app → refresh now (polling still covers loss)
+    socket.on('APP_CONFIG_CHANGED', (payload: unknown) => {
+      appExperience.handleSocketEvent(payload);
+    });
 
     socket.on('connect', () => {
       setConnectedRef.current(true);

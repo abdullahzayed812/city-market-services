@@ -11,6 +11,10 @@ import './styles/globals.css';
 // Initialize auth store — registers sign-out callback with apiClient
 import './store/authStore';
 
+// App Experience (MEM P1-18.8): load the app config (≤ 2 s, then cached or NORMAL)
+import { webAppExperience } from './lib/appExperience';
+void webAppExperience.start();
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <BrowserRouter>

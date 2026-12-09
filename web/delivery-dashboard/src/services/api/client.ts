@@ -2,6 +2,9 @@ import axios from "axios";
 import { getOrCreateDeviceId } from "@/utils/deviceId";
 
 import { API_BASE_URL as BASE_URL } from "@/lib/server-config";
+import { attachAppExperienceToAxios } from "@city-market/shared";
+import i18n from "@/i18n";
+import { appExperience } from "@/lib/appExperience";
 
 // Namespaces this app's auth cookies on the backend so logging into another dashboard in the
 // same browser (which shares one cookie jar for this backend host) can't clobber this app's session.
@@ -124,5 +127,9 @@ export const silentRefresh = (): Promise<{ accessToken: string; user: any } | nu
 
   return silentRefreshPromise;
 };
+
+// App Experience (MEM P1-18.9): X-App-* context headers (never used for authorization), and a
+// 503 app_unavailable becomes a localized message + a throttled config refresh.
+attachAppExperienceToAxios(apiClient, appExperience, { getLanguage: () => i18n.language });
 
 export default apiClient;

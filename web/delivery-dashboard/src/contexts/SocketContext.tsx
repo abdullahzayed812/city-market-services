@@ -3,6 +3,7 @@ import { io, Socket } from "socket.io-client";
 import { useAuth } from "../components/AuthProvider";
 
 import { SOCKET_URL } from "@/lib/server-config";
+import { appExperience } from "@/lib/appExperience";
 
 interface SocketContextType {
   socket: Socket | null;
@@ -34,6 +35,11 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       reconnection: true,
       reconnectionAttempts: 5,
       reconnectionDelay: 1000,
+    });
+
+    // App Experience: a config change for this app → refresh now (polling still covers loss)
+    newSocket.on("APP_CONFIG_CHANGED", (payload: unknown) => {
+      appExperience.handleSocketEvent(payload);
     });
 
     newSocket.on("connect", () => {

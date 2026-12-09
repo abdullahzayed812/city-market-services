@@ -14,9 +14,16 @@ import RegisterPage from "./pages/RegisterPage";
 import VendorGate from "./components/VendorGate";
 import NotFoundPage from "./pages/NotFoundPage";
 import ProtectedRoute from "./components/ProtectedRoute";
-import { AuthProvider } from "./components/AuthProvider";
+import { AuthProvider, useAuth } from "./components/AuthProvider";
+import { AppExperienceGate } from "./components/AppExperienceGate";
 import { SocketProvider } from "./contexts/SocketContext";
 import { Toaster } from "sonner";
+
+// App Experience gate around every route (login and register included)
+function AppExperienceBoundary({ children }: { children: React.ReactNode }) {
+  const { user, token } = useAuth();
+  return <AppExperienceGate activeWorkAvailable={!!(user || token)}>{children}</AppExperienceGate>;
+}
 
 function App() {
   return (
@@ -24,30 +31,32 @@ function App() {
       <Toaster />
       <SocketProvider>
         <BrowserRouter>
-          <Routes>
-            <Route path="/login" element={<LoginPage />} />
-            <Route path="/register" element={<RegisterPage />} />
-            <Route
-              element={
-                <ProtectedRoute>
-                  <VendorGate>
-                    <MainLayout />
-                  </VendorGate>
-                </ProtectedRoute>
-              }
-            >
-              <Route path="/" element={<Dashboard />} />
-              <Route path="/orders" element={<Orders />} />
-              <Route path="/products" element={<Products />} />
-              <Route path="/product-submissions" element={<ProductSubmissions />} />
-              <Route path="/inventory" element={<Inventory />} />
-              <Route path="/payouts" element={<Payouts />} />
-              <Route path="/reviews" element={<Reviews />} />
-              <Route path="/profile" element={<Profile />} />
-              <Route path="/settings" element={<Settings />} />
-            </Route>
-            <Route path="*" element={<NotFoundPage />} />
-          </Routes>
+          <AppExperienceBoundary>
+            <Routes>
+              <Route path="/login" element={<LoginPage />} />
+              <Route path="/register" element={<RegisterPage />} />
+              <Route
+                element={
+                  <ProtectedRoute>
+                    <VendorGate>
+                      <MainLayout />
+                    </VendorGate>
+                  </ProtectedRoute>
+                }
+              >
+                <Route path="/" element={<Dashboard />} />
+                <Route path="/orders" element={<Orders />} />
+                <Route path="/products" element={<Products />} />
+                <Route path="/product-submissions" element={<ProductSubmissions />} />
+                <Route path="/inventory" element={<Inventory />} />
+                <Route path="/payouts" element={<Payouts />} />
+                <Route path="/reviews" element={<Reviews />} />
+                <Route path="/profile" element={<Profile />} />
+                <Route path="/settings" element={<Settings />} />
+              </Route>
+              <Route path="*" element={<NotFoundPage />} />
+            </Routes>
+          </AppExperienceBoundary>
         </BrowserRouter>
       </SocketProvider>
     </AuthProvider>

@@ -3,6 +3,7 @@ import { Routes, Route, Navigate, Outlet, useLocation } from 'react-router-dom';
 import { Layout } from '@/components/layout/Layout';
 import { useAuthStore } from '@/store/authStore';
 import { silentRefresh } from '@/services/api/apiClient';
+import { AppExperienceGate } from '@/components/AppExperienceGate';
 
 // Lazy-loaded pages
 const HomePage = lazy(() => import('@/pages/HomePage'));
@@ -80,13 +81,15 @@ function useAuthBootstrap() {
 
 export function AppRouter() {
   const bootstrapped = useAuthBootstrap();
+  const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
 
   if (!bootstrapped) {
     return <PageLoader />;
   }
 
+  // App Experience gate covers every route, login and register included
   return (
-    <>
+    <AppExperienceGate activeWorkAvailable={isAuthenticated}>
       <ScrollToTop />
       <Suspense fallback={<PageLoader />}>
         <Routes>
@@ -124,6 +127,6 @@ export function AppRouter() {
           <Route path="*" element={<NotFoundPage />} />
         </Routes>
       </Suspense>
-    </>
+    </AppExperienceGate>
   );
 }

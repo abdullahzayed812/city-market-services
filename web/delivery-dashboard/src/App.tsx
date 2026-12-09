@@ -11,9 +11,16 @@ import NotFoundPage from "./pages/NotFoundPage";
 import ProtectedRoute from "./components/ProtectedRoute";
 import OfficeGate from "./components/OfficeGate";
 import RegisterPage from "./pages/RegisterPage";
-import { AuthProvider } from "./components/AuthProvider";
+import { AuthProvider, useAuth } from "./components/AuthProvider";
+import { AppExperienceGate } from "./components/AppExperienceGate";
 import { SocketProvider } from "./contexts/SocketContext";
 import { Toaster } from "./components/ui/toaster";
+
+// App Experience gate around every route (login and register included)
+function AppExperienceBoundary({ children }: { children: React.ReactNode }) {
+  const { user, token } = useAuth();
+  return <AppExperienceGate activeWorkAvailable={!!(user || token)}>{children}</AppExperienceGate>;
+}
 
 function App() {
   return (
@@ -21,27 +28,29 @@ function App() {
       <SocketProvider>
         <Toaster />
         <BrowserRouter>
-          <Routes>
-            <Route path="/login" element={<LoginPage />} />
-            <Route path="/register" element={<RegisterPage />} />
-            <Route
-              element={
-                <ProtectedRoute>
-                  <OfficeGate>
-                    <MainLayout />
-                  </OfficeGate>
-                </ProtectedRoute>
-              }
-            >
-              <Route path="/" element={<Dashboard />} />
-              <Route path="/deliveries" element={<Deliveries />} />
-              <Route path="/couriers" element={<Couriers />} />
-              <Route path="/settlements" element={<Settlements />} />
-              <Route path="/ratings" element={<Ratings />} />
-              <Route path="/settings" element={<Settings />} />
-            </Route>
-            <Route path="*" element={<NotFoundPage />} />
-          </Routes>
+          <AppExperienceBoundary>
+            <Routes>
+              <Route path="/login" element={<LoginPage />} />
+              <Route path="/register" element={<RegisterPage />} />
+              <Route
+                element={
+                  <ProtectedRoute>
+                    <OfficeGate>
+                      <MainLayout />
+                    </OfficeGate>
+                  </ProtectedRoute>
+                }
+              >
+                <Route path="/" element={<Dashboard />} />
+                <Route path="/deliveries" element={<Deliveries />} />
+                <Route path="/couriers" element={<Couriers />} />
+                <Route path="/settlements" element={<Settlements />} />
+                <Route path="/ratings" element={<Ratings />} />
+                <Route path="/settings" element={<Settings />} />
+              </Route>
+              <Route path="*" element={<NotFoundPage />} />
+            </Routes>
+          </AppExperienceBoundary>
         </BrowserRouter>
       </SocketProvider>
     </AuthProvider>
