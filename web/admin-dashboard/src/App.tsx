@@ -14,6 +14,8 @@ import ProductSubmissionsReview from "./pages/ProductSubmissionsReview.tsx";
 import FinancialAnalytics from "./pages/FinancialAnalytics.tsx";
 import CommissionTiers from "./pages/CommissionTiers.tsx";
 import DeliveryFeeTiers from "./pages/DeliveryFeeTiers.tsx";
+import AppExperience from "./pages/AppExperience.tsx";
+import AppExperienceApp from "./pages/AppExperienceApp.tsx";
 import LoginPage from "./pages/LoginPage.tsx";
 import NotificationsPage from "./pages/NotificationsPage.tsx";
 import ProtectedRoute from "./components/ProtectedRoute.tsx";
@@ -47,6 +49,9 @@ function App() {
               <Route path="delivery-offices" element={<DeliveryOfficesManagement />} />
               <Route path="financial-analytics" element={<FinancialAnalytics />} />
               <Route path="commission-tiers" element={<CommissionTiers />} />
+              {/* MEM: the five public apps; the page reads permissions/me, marketing-service enforces them */}
+              <Route path="app-experience" element={<AppExperience />} />
+              <Route path="app-experience/:appKey" element={<AppExperienceApp />} />
               <Route path="delivery-fee-tiers" element={<DeliveryFeeTiers />} />
               <Route path="categories" element={<CategoriesManagement />} />
               <Route path="notifications" element={<NotificationsPage />} />
