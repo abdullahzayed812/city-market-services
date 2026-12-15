@@ -102,7 +102,8 @@
     "secrets:check": "npm run build:shared && node scripts/rotate-secrets.mjs --check",
     "secrets:rotate": "npm run build:shared && node scripts/rotate-secrets.mjs --write",
     "test:secrets": "npm run build:shared && node --test scripts/__tests__/rotate-secrets.test.mjs scripts/__tests__/dev-env.test.mjs",
-    "env:dev": "npm run build:shared && node scripts/dev-env.mjs"
+    "env:dev": "npm run build:shared && node scripts/dev-env.mjs",
+    "apk": "bash scripts/build-apk.sh"
   },
   "keywords": [
     "marketplace",

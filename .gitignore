@@ -9,6 +9,9 @@ pnpm-debug.log*
 # Mobile apps
 mobile/
 
+# APKs built by scripts/build-apk.sh
+/apk/
+
 
 # Build output
 dist/
