@@ -177,25 +177,42 @@ function SectionBody({ s }: { s: FeedSection }) {
       );
     case HomeSectionType.BANNER:
       return <AdCard ad={(s.items as FeedAd[])[0]} wide />;
-    case HomeSectionType.CATEGORIES:
+    case HomeSectionType.CATEGORIES: {
+      const categories = s.items as FeedCategory[];
+      const open = (id: string) => navigate(`/search?categoryId=${id}`);
+      const icon = (c: FeedCategory, size: string, text: string) =>
+        c.iconUrl ? (
+          <img src={getImageUrl(c.iconUrl)} alt="" className={`${size} rounded-full object-cover`} />
+        ) : (
+          <span className={`${size} rounded-full flex items-center justify-center bg-primary-xlight font-black ${text}`} style={{ color: c.color || '#10B981' }}>
+            {c.name[0]}
+          </span>
+        );
+      if (s.style === HomeSectionStyle.CHIPS) {
+        // Text pills with a small icon
+        return (
+          <div className="flex gap-2 overflow-x-auto pb-2 scrollbar-hide -mx-4 px-4" data-testid="category-chips">
+            {categories.map((c) => (
+              <button key={c.id} type="button" onClick={() => open(c.id)} className="flex items-center gap-1.5 flex-shrink-0 h-9 ps-1 pe-3 rounded-full bg-white border border-gray-200 shadow-soft hover:border-primary transition-colors">
+                {icon(c, 'w-7 h-7', 'text-xs')}
+                <span className="text-sm font-semibold text-text-secondary whitespace-nowrap max-w-[10rem] truncate">{c.name}</span>
+              </button>
+            ))}
+          </div>
+        );
+      }
+      // Compact round tiles: more of them fit in a row
       return (
-        <div className={s.style === HomeSectionStyle.GRID ? 'grid grid-cols-4 sm:grid-cols-6 lg:grid-cols-8 gap-4' : 'flex gap-4 overflow-x-auto pb-3 scrollbar-hide -mx-4 px-4'}>
-          {(s.items as FeedCategory[]).map((c) => (
-            <button key={c.id} type="button" onClick={() => navigate(`/search?categoryId=${c.id}`)} className="flex flex-col items-center gap-2 flex-shrink-0">
-              <div className="w-20 h-20 rounded-2xl flex items-center justify-center overflow-hidden shadow-card bg-white">
-                {c.iconUrl ? (
-                  <img src={getImageUrl(c.iconUrl)} alt={c.name} className="w-14 h-14 object-contain" />
-                ) : (
-                  <span className="text-2xl font-black" style={{ color: c.color || '#10B981' }}>
-                    {c.name[0]}
-                  </span>
-                )}
-              </div>
-              <span className="text-xs font-semibold text-text-secondary text-center w-20 leading-tight line-clamp-2">{c.name}</span>
+        <div className={s.style === HomeSectionStyle.GRID ? 'grid grid-cols-5 sm:grid-cols-8 lg:grid-cols-10 gap-3' : 'flex gap-3 overflow-x-auto pb-2 scrollbar-hide -mx-4 px-4'}>
+          {categories.map((c) => (
+            <button key={c.id} type="button" onClick={() => open(c.id)} className="flex flex-col items-center gap-1 flex-shrink-0 w-16 group">
+              <span className="rounded-full shadow-card bg-white group-hover:ring-2 group-hover:ring-primary/40 transition">{icon(c, 'w-14 h-14', 'text-lg')}</span>
+              <span className="text-[11px] font-semibold text-text-secondary text-center w-16 leading-tight truncate">{c.name}</span>
             </button>
           ))}
         </div>
       );
+    }
     case HomeSectionType.STORES:
       return s.style === HomeSectionStyle.CAROUSEL ? (
         <div className="flex gap-3 overflow-x-auto pb-2 -mx-4 px-4 scrollbar-hide">

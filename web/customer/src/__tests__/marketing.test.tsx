@@ -133,6 +133,19 @@ describe("homepage feed", () => {
     expect(await screen.findByText("campaign page")).toBeTruthy();
   });
 
+  test("categories: chips when the admin picks that style, compact tiles otherwise", async () => {
+    const cats = [{ id: "g1", name: "Vegetables", iconUrl: null, color: null }, { id: "g2", name: "Bakery", iconUrl: null, color: null }];
+    m.home.mockResolvedValue({ layoutVersion: 1, sections: [section({ id: "c1", type: "CATEGORIES", style: "CHIPS", items: cats })] });
+    renderAt("/", <HomePage />);
+    expect(await screen.findByTestId("category-chips")).toBeTruthy();
+    expect(screen.getByText("Bakery")).toBeTruthy();
+    cleanup();
+    m.home.mockResolvedValue({ layoutVersion: 1, sections: [section({ id: "c1", type: "CATEGORIES", style: "CAROUSEL", items: cats })] });
+    renderAt("/", <HomePage />);
+    expect(await screen.findByText("Vegetables")).toBeTruthy();
+    expect(screen.queryByTestId("category-chips")).toBeNull();
+  });
+
   test("falls back to the built-in homepage when the feed can't be loaded", async () => {
     m.home.mockRejectedValue(new Error("down"));
     renderAt("/", <HomePage />);
