@@ -7,8 +7,11 @@ import { formatPrice, getImageUrl } from "@/lib/utils";
 import { Button } from "@/components/ui/Button";
 import { useAuthStore } from "@/store/authStore";
 import { useTranslation } from "react-i18next";
+import type { OrderQuoteLine } from "@city-market/shared";
+import { useCartQuote } from "@/features/cart/useCartQuote";
+import { OfferPrice } from "@/features/offers/OfferPrice";
 
-function CartItemRow({ item }: { item: any }) {
+function CartItemRow({ item, line }: { item: any; line?: OrderQuoteLine }) {
   const updateQuantity = useCartStore((s) => s.updateQuantity);
   const updateWeight = useCartStore((s) => s.updateWeight);
   const removeFromCart = useCartStore((s) => s.removeFromCart);
@@ -16,7 +19,9 @@ function CartItemRow({ item }: { item: any }) {
   const isWeight = item.measurementType === MeasurementType.WEIGHT;
   const imageUrl = getImageUrl(item.imageUrl);
 
-  const lineTotal = isWeight ? (item.price * (item.weightGrams || 0)) / 1000 : item.price * (item.quantity || 0);
+  // The server's price (offers included) once quoted; a local estimate until then
+  const lineTotal = line ? line.totalPrice : isWeight ? (item.price * (item.weightGrams || 0)) / 1000 : item.price * (item.quantity || 0);
+  const regularUnit = line?.originalUnitPrice ?? line?.unitPrice ?? item.price;
 
   const handleIncrement = () => {
     if (isWeight) updateWeight(item.id, (item.weightGrams || 500) + 500);
@@ -69,8 +74,8 @@ function CartItemRow({ item }: { item: any }) {
 
         <p className="text-xs text-text-muted mb-3 flex items-center gap-1">
           {isWeight && <Scale size={10} />}
-          {formatPrice(item.price)}
-          {isWeight ? `/${t('common.kg')}` : ` ${t('cart.each')}`}
+          <OfferPrice price={regularUnit} salePrice={line?.originalUnitPrice != null ? line.unitPrice : null} size="sm" perKg={isWeight} />
+          {!isWeight && ` ${t('cart.each')}`}
         </p>
 
         <div className="flex items-center justify-between">
@@ -108,6 +113,9 @@ export default function CartPage() {
   const itemCount = useCartStore(selectCartItemCount);
   const clearCart = useCartStore((s) => s.clearCart);
   const { t } = useTranslation();
+  const quote = useCartQuote(items);
+  const subtotal = quote.data?.subtotal ?? total;
+  const savings = quote.data?.offerDiscountAmount ?? 0;
 
   const handleCheckout = () => navigate('/checkout');
 
@@ -146,7 +154,7 @@ export default function CartPage() {
         <div className="lg:col-span-2 space-y-3">
           <AnimatePresence mode="popLayout">
             {items.map((item) => (
-              <CartItemRow key={item.id} item={item} />
+              <CartItemRow key={item.id} item={item} line={quote.lines.get(item.id)} />
             ))}
           </AnimatePresence>
         </div>
@@ -159,8 +167,14 @@ export default function CartPage() {
             <div className="space-y-2.5 mb-4">
               <div className="flex justify-between text-sm">
                 <span className="text-text-muted">{t('cart.subtotal')} ({itemCount} items)</span>
-                <span className="font-semibold text-text-primary">{formatPrice(total)}</span>
+                <span className="font-semibold text-text-primary">{formatPrice(subtotal)}</span>
               </div>
+              {savings > 0 && (
+                <div className="flex justify-between text-sm" data-testid="cart-savings">
+                  <span className="text-error font-semibold">{t('offers.you_save')}</span>
+                  <span className="font-bold text-error">−{formatPrice(savings)}</span>
+                </div>
+              )}
               <div className="flex justify-between text-sm">
                 <span className="text-text-muted">{t('checkout.delivery_fee')}</span>
                 <span className="font-semibold text-primary text-xs">{t('cart.calculated_at_checkout')}</span>
@@ -171,8 +185,9 @@ export default function CartPage() {
 
             <div className="flex justify-between items-baseline mb-5">
               <span className="font-bold text-text-primary">{t('cart.subtotal')}</span>
-              <span className="text-2xl font-black text-primary">{formatPrice(total)}</span>
+              <span className="text-2xl font-black text-primary">{formatPrice(subtotal)}</span>
             </div>
+            {quote.data?.offersUnavailable && <p className="text-xs text-text-muted mb-3">{t('offers.unavailable_now')}</p>}
 
             <Button fullWidth size="lg" onClick={handleCheckout} iconRight={<ArrowRight size={18} />}>
               {t('cart.checkout')}

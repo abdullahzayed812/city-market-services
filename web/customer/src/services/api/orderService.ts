@@ -1,7 +1,13 @@
 import apiClient from './apiClient';
 import type { CreateOrderDto, CustomerOrder, OrderWithItems } from '@/types';
+import type { OrderQuote, OrderQuoteRequest } from '@city-market/shared';
 
 export const OrderService = {
+  /** Prices the cart as an order would be priced now (offers included); nothing is saved. */
+  quote: async (request: OrderQuoteRequest): Promise<OrderQuote> => {
+    const response = await apiClient.post('/orders/quote', request);
+    return response.data?.data;
+  },
   createOrder: async (orderData: CreateOrderDto): Promise<OrderWithItems> => {
     const response = await apiClient.post('/orders', orderData);
     return response.data?.data;

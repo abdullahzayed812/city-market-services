@@ -12,6 +12,10 @@ import { getImageUrl } from "@/lib/utils";
 import type { Category, Vendor } from "@/types";
 import { useAuthStore } from "@/store/authStore";
 import { useTranslation } from "react-i18next";
+import { HomeSectionType } from "@city-market/shared";
+import { marketingApi } from "@/services/api/marketingService";
+import { UserService } from "@/services/api/userService";
+import { HomeFeed } from "@/features/home/HomeFeed";
 
 const VENDOR_TYPE_ICON: Record<string, React.ElementType> = {
   SUPERMARKET: ShoppingCart,
@@ -76,19 +80,38 @@ export default function HomePage() {
   const [searchQuery, setSearchQuery] = useState("");
   const { t } = useTranslation();
 
+  // The admin-managed homepage (marketing-service), near the default address when there is one
+  const { data: addresses, isFetched: addressesFetched } = useQuery({ queryKey: ["addresses"], queryFn: UserService.getAddresses, retry: false });
+  const where = addresses?.find((a) => a.isDefault) ?? addresses?.[0];
+  const feed = useQuery({
+    queryKey: ["home-feed", where?.latitude ?? null, where?.longitude ?? null],
+    queryFn: () => marketingApi.home({ lat: where?.latitude ?? null, lng: where?.longitude ?? null }),
+    enabled: addressesFetched,
+    staleTime: 60_000,
+    retry: 1,
+  });
+  const feedSections = feed.data?.sections ?? [];
+  const hasFeed = feedSections.some((s) => s.items.length > 0);
+  // The built-in homepage when the feed can't be loaded or has nothing to show
+  const legacy = feed.isError || (feed.isSuccess && !hasFeed);
+  const showHero = !hasFeed || feedSections.some((s) => s.type === HomeSectionType.SEARCH || s.type === HomeSectionType.LOCATION_HEADER);
+
   const { data: categories = [], isLoading: catLoading } = useQuery({
     queryKey: ["global-categories"],
     queryFn: CatalogService.getGlobalCategories,
+    enabled: legacy,
   });
 
   const { data: vendors = [], isLoading: vendorLoading } = useQuery({
     queryKey: ["vendors"],
     queryFn: VendorService.getVendors,
+    enabled: legacy,
   });
 
   const { data: featuredProducts } = useQuery({
     queryKey: ["featured-products"],
     queryFn: () => CatalogService.searchVendorProducts({ limit: 12, page: 1 }),
+    enabled: legacy,
   });
 
   const groupedVendors = useMemo(() => {
@@ -101,7 +124,7 @@ export default function HomePage() {
     return Object.entries(groups).map(([type, items]) => ({ type, items }));
   }, [vendors]);
 
-  const isLoading = catLoading || vendorLoading;
+  const isLoading = !addressesFetched || feed.isLoading || (legacy && (catLoading || vendorLoading));
 
   const getVendorTypeLabel = (type: string): string => {
     const key = `home.type_${type.toLowerCase()}`;
@@ -121,6 +144,7 @@ export default function HomePage() {
   return (
     <div className="animate-fade-in">
       {/* ── Hero ── */}
+      {showHero && (
       <section className="relative overflow-hidden bg-hero-gradient">
         {/* Decorative background shapes */}
         <div className="absolute inset-0 overflow-hidden pointer-events-none">
@@ -229,7 +253,11 @@ export default function HomePage() {
           </div>
         </div>
       </section>
+      )}
 
+      {hasFeed && <HomeFeed sections={feedSections} />}
+
+      {legacy && (
       <div className="max-w-7xl mx-auto px-4 sm:px-6">
         {/* ── Categories ── */}
         {categories.length > 0 && (
@@ -314,6 +342,7 @@ export default function HomePage() {
           </section>
         )}
       </div>
+      )}
     </div>
   );
 }

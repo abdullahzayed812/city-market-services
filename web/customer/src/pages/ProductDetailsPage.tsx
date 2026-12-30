@@ -9,10 +9,12 @@ import { Skeleton } from "@/components/ui/Skeleton";
 import { Button } from "@/components/ui/Button";
 import { useCartStore } from "@/store/cartStore";
 import { MeasurementType } from "@/types";
-import { getImageUrl, formatPrice } from "@/lib/utils";
+import { getImageUrl } from "@/lib/utils";
 import { useTranslation } from "react-i18next";
 import { useLanguage } from "@/hooks/useLanguage";
 import toast from "react-hot-toast";
+import { useOfferBadge } from "@/features/offers/useOfferBadge";
+import { OfferPrice } from "@/features/offers/OfferPrice";
 
 export default function ProductDetailsPage() {
   const { productId } = useParams<{ productId: string }>();
@@ -37,6 +39,7 @@ export default function ProductDetailsPage() {
   });
 
   const isWeight = product?.measurementType === MeasurementType.WEIGHT;
+  const offer = useOfferBadge(product?.id ?? null);
 
   useEffect(() => {
     if (product) {
@@ -142,8 +145,8 @@ export default function ProductDetailsPage() {
           <div className="flex items-start justify-between gap-4 mb-3">
             <h1 className="text-xl font-black text-text-primary leading-tight flex-1">{product.name}</h1>
             <div className="text-right flex-shrink-0">
-              <span className="text-2xl font-black text-primary">{formatPrice(product.price)}</span>
-              {isWeight && <span className="text-sm text-text-muted ml-1">/{t('common.kg')}</span>}
+              <OfferPrice price={product.price} salePrice={offer?.salePrice} discountPct={offer?.discountPct} perKg={isWeight} size="lg" />
+              {offer && <p className="text-xs text-text-muted mt-1">{t('offers.ends_at', { date: new Date(offer.endsAt).toLocaleString() })}</p>}
             </div>
           </div>
 

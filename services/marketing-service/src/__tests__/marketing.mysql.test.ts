@@ -421,6 +421,9 @@ describe("Phase 2 marketing platform on MySQL", { skip: !host && "set MARKETING_
     // Platform visibility is applied per request
     const android = await fetch(`${base}/customer/home`, { headers: { authorization: `Bearer ${customer}`, "x-app-platform": "android" } }).then((r) => r.json() as any);
     assert.deepEqual(android.data.sections.map((s: any) => s.type), ["SEARCH", "OFFERS"]);
+    // …also from the header the customer apps actually send (X-Platform)
+    const fromClient = await fetch(`${base}/customer/home`, { headers: { authorization: `Bearer ${customer}`, "X-Platform": "android" } }).then((r) => r.json() as any);
+    assert.deepEqual(fromClient.data.sections.map((s: any) => s.type), ["SEARCH", "OFFERS"]);
 
     const rb = await call("POST", "/admin/marketing/home/rollback", manager.token, { version: 1, expectedRevision: pub.body.data.draftRevision });
     assert.equal(rb.status, 200, rb.body?.message);

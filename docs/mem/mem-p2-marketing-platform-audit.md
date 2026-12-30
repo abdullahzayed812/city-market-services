@@ -383,3 +383,11 @@ Build clean. Not run against the live stack.
 | vendor mobile | jest 11/11 (+7 offers) and tsc clean. `App.test.tsx` fails to load `react-native-config`; it failed the same way before this phase. |
 
 Not verified on a device or against the live stack.
+
+## Phase E — implemented (2026-12-30)
+
+- marketing-service: audience platform/version read from `X-Platform` / `X-App-Version` (the headers clients send); test added.
+- shared: `utils/marketing/customer-client.ts` (feed types, `createMarketingCustomerApi`, `adTarget`, `localizedText`, batched/deduped event tracker, `OrderQuote` types, `isPricesChanged`); `CreateOrderDto.quoteHash`.
+- Customer web: feed-driven homepage (legacy fallback on error/empty), offer prices on cards/product page, `/offers`, `/campaigns/:id`, cart/checkout priced by `POST /orders/quote`, order sent with `quoteHash`, 409 `prices_changed` re-quotes and asks to confirm; impressions/clicks tracked. 18/18 vitest, build OK.
+- Customer mobile (own repo): same features (HomeFeed, Offers/Campaign screens, quote-priced cart/checkout). tsc OK; existing jest 4/4 (App.test.tsx suite fails to load as at baseline). New mobile tests not written yet.
+- Open: mixed accepted/rejected proposals keep the rejected item priced (business decision pending). Next: Phase F end-to-end.

@@ -93,6 +93,8 @@ export interface CreateOrderDto {
   deliveryLatitude?: number;
   deliveryLongitude?: number;
   customerNotes?: string;
+  /** From POST /orders/quote: refused with 409 prices_changed if the prices are no longer the same. */
+  quoteHash?: string;
 }
 
 export interface UpdateCustomerOrderStatusDto {

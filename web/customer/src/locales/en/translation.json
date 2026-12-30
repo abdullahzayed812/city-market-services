@@ -458,5 +458,24 @@
     "vehicle_bicycle": "Bicycle",
     "rate_delivery": "Rate the delivery",
     "your_rating": "Your rating"
+  },
+  "offers": {
+    "nav": "Offers",
+    "title": "Offers",
+    "flash": "Flash deal",
+    "sponsored": "Sponsored",
+    "ends_in": "Ends in",
+    "days_left_one": "{{count}} day left",
+    "days_left_other": "{{count}} days left",
+    "ends_at": "Offer ends {{date}}",
+    "you_save": "You save",
+    "unavailable_now": "Offers can't be checked right now: regular prices are shown.",
+    "prices_changed": "Prices changed since you opened checkout. Please review the new total and confirm again.",
+    "quote_failed": "Couldn't calculate your total.",
+    "load_failed": "Couldn't load the offers.",
+    "none": "No offers right now. Check back soon!",
+    "campaign_over": "This campaign has ended.",
+    "see_all_offers": "See all offers",
+    "terms": "Terms"
   }
 }

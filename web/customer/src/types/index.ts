@@ -109,6 +109,8 @@ export interface VendorProduct {
   categoryId?: string;
   globalCategoryName?: string;
   isAvailable?: boolean;
+  /** A live approved offer (from the homepage feed); undefined = not known yet (looked up). */
+  offer?: import('@city-market/shared').FeedOffer | null;
 }
 
 export interface CartItem {
@@ -195,6 +197,8 @@ export interface CreateOrderDto {
   deliveryAddress: string;
   deliveryLatitude?: number;
   deliveryLongitude?: number;
+  /** From the quote the customer saw: the order is refused (409 prices_changed) if prices changed. */
+  quoteHash?: string;
 }
 
 export interface Notification {

@@ -2,7 +2,7 @@ import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   ShoppingCart, Search, User, Bell, Menu, X, ChevronDown,
-  LogOut, MapPin, ClipboardList, Home, Store, ShoppingBag,
+  LogOut, MapPin, ClipboardList, Home, Store, ShoppingBag, BadgePercent,
 } from 'lucide-react';
 import { useState } from 'react';
 import { useAuthStore } from '@/store/authStore';
@@ -47,6 +47,7 @@ export function Navbar() {
   const navLinks = [
     { href: '/', label: t('home.title'), icon: Home },
     { href: '/stores', label: t('home.stores'), icon: Store },
+    { href: '/offers', label: t('offers.nav'), icon: BadgePercent },
     { href: '/search', label: t('common.search'), icon: Search },
     { href: '/orders', label: t('orders.title'), icon: ClipboardList },
   ];

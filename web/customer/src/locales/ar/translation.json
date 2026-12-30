@@ -458,5 +458,28 @@
     "vehicle_bicycle": "دراجة",
     "rate_delivery": "قيّم التوصيل",
     "your_rating": "تقييمك"
+  },
+  "offers": {
+    "nav": "العروض",
+    "title": "العروض",
+    "flash": "عرض خاطف",
+    "sponsored": "إعلان",
+    "ends_in": "ينتهي خلال",
+    "days_left_zero": "{{count}} يوم متبقٍ",
+    "days_left_one": "يوم واحد متبقٍ",
+    "days_left_two": "يومان متبقيان",
+    "days_left_few": "{{count}} أيام متبقية",
+    "days_left_many": "{{count}} يومًا متبقيًا",
+    "days_left_other": "{{count}} يوم متبقٍ",
+    "ends_at": "ينتهي العرض {{date}}",
+    "you_save": "وفّرت",
+    "unavailable_now": "تعذّر التحقق من العروض الآن: تظهر الأسعار العادية.",
+    "prices_changed": "تغيّرت الأسعار منذ فتحت صفحة الدفع. راجع الإجمالي الجديد ثم أكّد مرة أخرى.",
+    "quote_failed": "تعذّر حساب الإجمالي.",
+    "load_failed": "تعذّر تحميل العروض.",
+    "none": "لا توجد عروض الآن. عُد قريبًا!",
+    "campaign_over": "انتهت هذه الحملة.",
+    "see_all_offers": "عرض كل العروض",
+    "terms": "الشروط"
   }
 }

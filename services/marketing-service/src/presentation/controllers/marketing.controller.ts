@@ -1,5 +1,5 @@
 import { NextFunction, Response } from "express";
-import { AdStatus, ApiResponse, AppError, CampaignStatus, ForbiddenError, OfferStatus, parseClientPlatform, validateHomeSections, VendorApprovalStatus } from "@city-market/shared";
+import { AdStatus, APP_EXPERIENCE_HEADERS, ApiResponse, AppError, CampaignStatus, ForbiddenError, OfferStatus, parseClientPlatform, validateHomeSections, VendorApprovalStatus } from "@city-market/shared";
 import { AuthenticatedRequest } from "@city-market/shared/node";
 import { AdService } from "../../application/services/ad.service";
 import { CampaignService } from "../../application/services/campaign.service";
@@ -51,9 +51,11 @@ const coordinate = (v: unknown, min: number, max: number): number | null => {
 const audienceOf = (req: AuthenticatedRequest): FeedAudience => {
   const lat = coordinate(req.query.lat, -90, 90);
   const lng = coordinate(req.query.lng, -180, 180);
-  const version = req.get("x-app-version") ?? (typeof req.query.version === "string" ? req.query.version : null);
+  // The headers every customer client sends (X-Platform / X-App-Version); x-app-platform and the
+  // query parameters are kept for callers that already use them (admin preview, tests)
+  const version = req.get(APP_EXPERIENCE_HEADERS.APP_VERSION) ?? (typeof req.query.version === "string" ? req.query.version : null);
   return {
-    platform: parseClientPlatform(req.get("x-app-platform") ?? req.query.platform),
+    platform: parseClientPlatform(req.get(APP_EXPERIENCE_HEADERS.PLATFORM) ?? req.get("x-app-platform") ?? req.query.platform),
     version: version && version.length <= 32 ? version : null,
     // Both or neither
     lat: lat !== null && lng !== null ? lat : null,

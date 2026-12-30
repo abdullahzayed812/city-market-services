@@ -5,3 +5,4 @@ export * from "./placements.js";
 export * from "./home-layout.js";
 export * from "./admin-client.js";
 export * from "./merchant-client.js";
+export * from "./customer-client.js";

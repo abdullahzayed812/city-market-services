@@ -6,9 +6,12 @@ import {
   AlertCircle, ChevronLeft,
 } from 'lucide-react';
 import { useQuery, useMutation } from '@tanstack/react-query';
+import { isPricesChanged } from '@city-market/shared';
+import { useCartQuote, quoteItems } from '@/features/cart/useCartQuote';
+import { OfferPrice } from '@/features/offers/OfferPrice';
 import { UserService } from '@/services/api/userService';
 import { OrderService } from '@/services/api/orderService';
-import { useCartStore, selectCartTotal } from '@/store/cartStore';
+import { useCartStore } from '@/store/cartStore';
 import { MeasurementType } from '@/types';
 import { formatPrice } from '@/lib/utils';
 import { Button } from '@/components/ui/Button';
@@ -21,7 +24,6 @@ import type { Address } from '@/types';
 export default function CheckoutPage() {
   const navigate = useNavigate();
   const items = useCartStore((s) => s.items);
-  const total = useCartStore(selectCartTotal);
   const clearCart = useCartStore((s) => s.clearCart);
   const [selectedAddressId, setSelectedAddressId] = useState<string | null>(null);
   const { t } = useTranslation();
@@ -47,19 +49,10 @@ export default function CheckoutPage() {
 
   const selectedAddress = addresses.find((a: Address) => a.id === selectedAddressId);
 
-  const { data: deliveryFee = 0, isLoading: deliveryFeeLoading } = useQuery({
-    queryKey: ['delivery-fee', selectedAddressId, items.map((i) => i.id).join(',')],
-    queryFn: () =>
-      OrderService.getDeliveryFee(
-        selectedAddress!.latitude!,
-        selectedAddress!.longitude!,
-        Array.from(new Set(items.map((i) => i.vendorId))),
-      ),
-    enabled: !!selectedAddress?.latitude && !!selectedAddress?.longitude && items.length > 0,
-    placeholderData: 15,
-  });
-
-  const grandTotal = total + (deliveryFee || 0);
+  // What the order costs now (offers, delivery fee): shown here and confirmed by its hash
+  const quote = useCartQuote(items, selectedAddress ?? null);
+  const priced = quote.data;
+  const quoteReady = !!priced && !quote.isPlaceholderData && !quote.isFetching;
   const hasPenalty = profile?.hasPenalty === true;
 
   const orderMutation = useMutation({
@@ -70,6 +63,12 @@ export default function CheckoutPage() {
       navigate('/orders');
     },
     onError: (err: any) => {
+      if (isPricesChanged(err)) {
+        // Something changed since the customer saw the total (an offer ended, a price moved)
+        void quote.refetch();
+        toast.error(t('offers.prices_changed'));
+        return;
+      }
       toast.error(err?.response?.data?.message || t('checkout.failed_to_place_order'));
     },
   });
@@ -81,18 +80,15 @@ export default function CheckoutPage() {
     }
 
     orderMutation.mutate({
-      items: items.map((item) => ({
-        vendorProductId: item.id,
-        quantity: item.measurementType === MeasurementType.UNIT ? item.quantity : undefined,
-        weightGrams: item.measurementType === MeasurementType.WEIGHT ? item.weightGrams : undefined,
-      })),
+      items: quoteItems(items),
       deliveryAddress: selectedAddress.address,
       deliveryLatitude: selectedAddress.latitude,
       deliveryLongitude: selectedAddress.longitude,
+      quoteHash: priced?.quoteHash,
     });
   };
 
-  const isDisabled = orderMutation.isPending || hasPenalty || !selectedAddressId;
+  const isDisabled = orderMutation.isPending || hasPenalty || !selectedAddressId || !quoteReady;
 
   if (addressesLoading) {
     return (
@@ -228,12 +224,22 @@ export default function CheckoutPage() {
             <div className="space-y-2 mb-4 max-h-40 overflow-y-auto">
               {items.map((item) => {
                 const isWeight = item.measurementType === MeasurementType.WEIGHT;
-                const lineTotal = isWeight
-                  ? (item.price * (item.weightGrams || 0)) / 1000
-                  : item.price * (item.quantity || 0);
+                const line = quote.lines.get(item.id);
+                const lineTotal = line
+                  ? line.totalPrice
+                  : isWeight
+                    ? (item.price * (item.weightGrams || 0)) / 1000
+                    : item.price * (item.quantity || 0);
                 return (
                   <div key={item.id} className="flex justify-between text-xs">
-                    <span className="text-text-muted truncate flex-1 pr-2">{item.name}</span>
+                    <span className="text-text-muted truncate flex-1 pr-2">
+                      {item.name}
+                      {line?.originalUnitPrice != null && (
+                        <span className="ms-1 inline-block">
+                          <OfferPrice price={line.originalUnitPrice} salePrice={line.unitPrice} size="sm" perKg={isWeight} />
+                        </span>
+                      )}
+                    </span>
                     <span className="font-semibold text-text-primary flex-shrink-0">
                       {formatPrice(lineTotal)}
                     </span>
@@ -247,15 +253,21 @@ export default function CheckoutPage() {
             <div className="space-y-2 mb-4">
               <div className="flex justify-between text-sm">
                 <span className="text-text-muted">{t('cart.subtotal')}</span>
-                <span className="font-semibold">{formatPrice(total)}</span>
+                <span className="font-semibold">{priced ? formatPrice(priced.subtotal) : '—'}</span>
               </div>
+              {!!priced?.offerDiscountAmount && (
+                <div className="flex justify-between text-sm" data-testid="checkout-savings">
+                  <span className="text-error font-semibold">{t('offers.you_save')}</span>
+                  <span className="font-bold text-error">−{formatPrice(priced.offerDiscountAmount)}</span>
+                </div>
+              )}
               <div className="flex justify-between text-sm">
                 <span className="text-text-muted">{t('checkout.delivery_fee')}</span>
                 <span className="font-semibold">
-                  {deliveryFeeLoading ? (
+                  {!selectedAddress || !quoteReady ? (
                     <span className="text-text-muted">{t('checkout.calculating')}</span>
                   ) : (
-                    formatPrice(deliveryFee || 0)
+                    formatPrice(priced!.deliveryFee)
                   )}
                 </span>
               </div>
@@ -265,8 +277,17 @@ export default function CheckoutPage() {
 
             <div className="flex justify-between items-center mb-5">
               <span className="font-bold text-text-primary">{t('checkout.grand_total')}</span>
-              <span className="text-2xl font-black text-primary">{formatPrice(grandTotal)}</span>
+              <span className="text-2xl font-black text-primary" data-testid="checkout-total">{priced ? formatPrice(priced.totalAmount) : '—'}</span>
             </div>
+            {quote.isError && (
+              <div className="flex items-center justify-between gap-2 mb-3 text-xs text-error" role="alert">
+                <span>{t('offers.quote_failed')}</span>
+                <button type="button" className="font-bold underline" onClick={() => void quote.refetch()}>
+                  {t('common.retry')}
+                </button>
+              </div>
+            )}
+            {priced?.offersUnavailable && <p className="text-xs text-text-muted mb-3">{t('offers.unavailable_now')}</p>}
 
             <Button
               fullWidth

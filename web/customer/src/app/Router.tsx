@@ -7,6 +7,8 @@ import { AppExperienceGate } from '@/components/AppExperienceGate';
 
 // Lazy-loaded pages
 const HomePage = lazy(() => import('@/pages/HomePage'));
+const OffersPage = lazy(() => import('@/pages/OffersPage'));
+const CampaignPage = lazy(() => import('@/pages/CampaignPage'));
 const LoginPage = lazy(() => import('@/pages/LoginPage'));
 const RegisterPage = lazy(() => import('@/pages/RegisterPage'));
 const SearchPage = lazy(() => import('@/pages/SearchPage'));
@@ -107,6 +109,8 @@ export function AppRouter() {
             <Route element={<Layout />}>
               <Route path="/" element={<HomePage />} />
               <Route path="/search" element={<SearchPage />} />
+              <Route path="/offers" element={<OffersPage />} />
+              <Route path="/campaigns/:campaignId" element={<CampaignPage />} />
               <Route path="/stores" element={<StoresPage />} />
               <Route path="/store/:vendorId" element={<StoreDetailsPage />} />
               <Route path="/store/:vendorId/reviews" element={<VendorReviewsPage />} />

@@ -2,12 +2,15 @@ import { Link } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Plus, Package, Scale, Check } from 'lucide-react';
 import { useState } from 'react';
-import { getImageUrl, formatPrice } from '@/lib/utils';
+import { getImageUrl } from '@/lib/utils';
 import { useCartStore } from '@/store/cartStore';
 import { MeasurementType } from '@/types';
 import type { VendorProduct } from '@/types';
 import toast from 'react-hot-toast';
 import { useTranslation } from 'react-i18next';
+import { useOfferBadge } from '@/features/offers/useOfferBadge';
+import { OfferPrice } from '@/features/offers/OfferPrice';
+import { marketingTracker } from '@/services/api/marketingService';
 
 interface ProductCardProps {
   product: VendorProduct;
@@ -25,9 +28,16 @@ export function ProductCard({ product, showVendor = false }: ProductCardProps) {
   const isWeight = product.measurementType === MeasurementType.WEIGHT;
   const defaultQty = isWeight ? 500 : 1;
 
-  const stockAvailable = isWeight
-    ? (product.stockWeightGrams || 0) > 0
-    : (product.stockQuantity || 0) > 0;
+  // Lists from the catalog carry stock; homepage items only say whether the product is available
+  const stockKnown = isWeight ? product.stockWeightGrams !== undefined : product.stockQuantity !== undefined;
+  const stockAvailable = stockKnown
+    ? isWeight
+      ? (product.stockWeightGrams || 0) > 0
+      : (product.stockQuantity || 0) > 0
+    : product.isAvailable !== false;
+  // The feed says which offer applies; elsewhere it is looked up (batched)
+  const lookedUp = useOfferBadge(product.offer === undefined ? product.id : null);
+  const offer = product.offer ?? lookedUp;
 
   const handleAdd = (e: React.MouseEvent) => {
     e.preventDefault();
@@ -51,7 +61,7 @@ export function ProductCard({ product, showVendor = false }: ProductCardProps) {
   };
 
   return (
-    <Link to={`/product/${product.id}`} className="block group">
+    <Link to={`/product/${product.id}`} className="block group" onClick={() => offer && marketingTracker.click('OFFER', offer.offerId)}>
       <motion.div
         whileHover={{ y: -4 }}
         transition={{ duration: 0.2, ease: 'easeOut' }}
@@ -79,6 +89,12 @@ export function ProductCard({ product, showVendor = false }: ProductCardProps) {
                 <Scale size={9} />
                 /kg
               </span>
+            </div>
+          )}
+
+          {offer && (
+            <div className="absolute top-2 right-2">
+              <span className="bg-error text-white text-[10px] font-black px-2 py-0.5 rounded-full shadow-soft">−{Math.round(offer.discountPct)}%</span>
             </div>
           )}
 
@@ -110,12 +126,7 @@ export function ProductCard({ product, showVendor = false }: ProductCardProps) {
 
           <div className="flex items-center justify-between mt-auto gap-2 pt-2">
             <div className="min-w-0">
-              <span className="text-base font-black text-text-primary">
-                {formatPrice(product.price)}
-              </span>
-              {isWeight && (
-                <span className="text-[11px] text-text-muted ml-0.5">/kg</span>
-              )}
+              <OfferPrice price={product.price} salePrice={offer?.salePrice} perKg={isWeight} />
             </div>
 
             {stockAvailable && (
