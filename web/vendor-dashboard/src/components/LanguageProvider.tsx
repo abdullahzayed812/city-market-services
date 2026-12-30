@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { DirectionProvider } from "@radix-ui/react-direction";
 
 type Language = "ar" | "en";
 
@@ -29,7 +30,8 @@ export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
     return (
         <LanguageContext.Provider value={{ language, setLanguage, isRTL }}>
-            {children}
+            {/* Radix (tabs, selects, menus) renders left-to-right unless told otherwise */}
+            <DirectionProvider dir={isRTL ? "rtl" : "ltr"}>{children}</DirectionProvider>
         </LanguageContext.Provider>
     );
 };
