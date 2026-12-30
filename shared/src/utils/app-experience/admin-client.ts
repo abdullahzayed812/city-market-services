@@ -199,7 +199,7 @@ export interface MemAdminPreviewQuery {
 /** The subset of an axios instance this client needs (both admin apps pass theirs). */
 export interface MemAdminHttp {
   get(url: string, config?: { params?: Record<string, unknown> }): Promise<{ data: any }>;
-  post(url: string, data?: unknown): Promise<{ data: any }>;
+  post(url: string, data?: unknown, config?: { headers?: Record<string, string> }): Promise<{ data: any }>;
   put(url: string, data?: unknown): Promise<{ data: any }>;
   delete(url: string, config?: { data?: unknown }): Promise<{ data: any }>;
 }

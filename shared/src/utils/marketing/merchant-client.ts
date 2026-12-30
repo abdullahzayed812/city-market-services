@@ -2,6 +2,7 @@ import { CampaignOfferKind, OfferDiscountType, OfferDisplayStatus, OfferPauseRea
 import type { MemAdminHttp } from "../app-experience/admin-client.js";
 import type { MarketingCampaign, MarketingImageUpload, MarketingOffer, MarketingPage } from "./admin-client.js";
 import { MARKETING_LIMITS, computeOfferLine, maxOfferWindowMs } from "./offer-pricing.js";
+import { MULTIPART } from "./admin-client.js";
 
 // Merchant client of the marketing platform (open campaigns, own offers), shared by the vendor
 // web dashboard and the vendor mobile app. marketing-service enforces every rule; the helpers
@@ -66,7 +67,7 @@ export const createMarketingMerchantApi = (http: MemAdminHttp) => ({
   uploadOfferImage: async (file: unknown): Promise<MarketingImageUpload> => {
     const form = new FormData();
     form.append("file", file as Blob);
-    return data(await http.post(`/media/offer-images`, form), "upload");
+    return data(await http.post(`/media/offer-images`, form, MULTIPART), "upload");
   },
 });
 

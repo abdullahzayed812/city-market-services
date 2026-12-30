@@ -3,7 +3,7 @@ import { Logger } from "@city-market/shared/node";
 
 // marketing-service → catalog / vendor / media. Service calls carry this service's token
 // (client credentials, scope "marketing"); the merchant identity check forwards the merchant's
-// own token to vendor-service (GET /vendors/me), exactly like catalog-service does.
+// own token to vendor-service (GET /me), exactly like catalog-service does.
 // Any failure of a dependency is a 503 (dependency_unavailable), never a wrong answer.
 
 export interface TokenSource {
@@ -188,7 +188,7 @@ export class HttpServiceClients implements CatalogPort, VendorPort, MediaPort {
   // ── vendor ──
   async ownVendor(authorization: string): Promise<VendorInfo | null> {
     try {
-      const data = await this.call(this.opts.vendorUrl, `/vendors/me`, { authorization });
+      const data = await this.call(this.opts.vendorUrl, `/me`, { authorization });
       return data ? toVendor(data) : null;
     } catch (err: any) {
       if (err?.upstreamStatus === 404) return null;
@@ -200,18 +200,18 @@ export class HttpServiceClients implements CatalogPort, VendorPort, MediaPort {
   async vendorsByIds(ids: string[]): Promise<VendorInfo[]> {
     const unique = Array.from(new Set(ids));
     if (unique.length === 0) return [];
-    const data = await this.call(this.opts.vendorUrl, `/vendors/bulk`, { method: "POST", body: { ids: unique } });
+    const data = await this.call(this.opts.vendorUrl, `/bulk`, { method: "POST", body: { ids: unique } });
     return Array.isArray(data) ? data.map(toVendor) : [];
   }
 
   async allVisible(): Promise<VendorInfo[]> {
     // A service token lists every store: keep only what a customer may see
-    const data = await this.call(this.opts.vendorUrl, `/vendors?approvalStatus=APPROVED`);
+    const data = await this.call(this.opts.vendorUrl, `/?approvalStatus=APPROVED`);
     return (Array.isArray(data) ? data.map(toVendor) : []).filter((v: VendorInfo) => v.isActive && v.status !== "SUSPENDED");
   }
 
   async nearby(lat: number, lng: number, radiusKm: number, limit: number): Promise<VendorInfo[]> {
-    const data = await this.call(this.opts.vendorUrl, `/vendors/nearby?lat=${lat}&lng=${lng}&radiusKm=${radiusKm}&limit=${limit}`);
+    const data = await this.call(this.opts.vendorUrl, `/nearby?lat=${lat}&lng=${lng}&radiusKm=${radiusKm}&limit=${limit}`);
     return Array.isArray(data) ? data.map(toVendor) : [];
   }
 

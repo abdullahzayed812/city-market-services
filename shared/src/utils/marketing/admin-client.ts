@@ -13,6 +13,13 @@ import {
 } from "../../enums/marketing.enum.js";
 import type { MemAdminHttp } from "../app-experience/admin-client.js";
 import type { HomeLayoutIssue, HomeSection } from "./home-layout.js";
+
+/**
+ * Uploads must go as multipart: an axios instance defaulting to JSON would turn the FormData
+ * into JSON and drop the file (media-service then answers no_file_provided). The browser
+ * replaces this with the multipart type and its boundary.
+ */
+export const MULTIPART = { headers: { "Content-Type": "multipart/form-data" } };
 import type { MarketingImagePurpose, PlacementDefinition } from "./placements.js";
 
 // Admin client of the marketing platform (campaigns, ads, placements, offer review, homepage),
@@ -307,7 +314,7 @@ export const createMarketingAdminApi = (http: MemAdminHttp) => ({
     const form = new FormData();
     form.append("purpose", purpose);
     form.append("file", file as Blob);
-    return data(await http.post(`/media/marketing-images`, form), "upload");
+    return data(await http.post(`/media/marketing-images`, form, MULTIPART), "upload");
   },
 });
 
