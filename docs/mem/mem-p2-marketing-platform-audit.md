@@ -313,3 +313,42 @@ Not in Phase A: order pricing (Phase C), client UIs (B, D, E).
 **Fix:** mobile unread summary treats a missing list as empty (a notification-service older than the app no longer crashes the Review hub).
 
 **Tests:** shared 381/381 (+7 admin-client); admin web vitest 23/23 (+10 marketing), typecheck/lint/build clean; admin mobile jest 43/43 (+9 marketing), typecheck clean, lint 0 errors (5 pre-existing MainTabs warnings). Not verified on a device or against the live stack.
+
+## Phase C — implemented (2026-12-30): order pricing with approved offers (order-service)
+
+**Characterization first** (`src/__tests__/pricing.mysql.test.ts`, real MySQL, real repositories and `OrderService`). These tests were run against the code before any change. They exposed four existing bugs, now fixed:
+- **Rounding drift:** line totals, sums, commission and order totals were not rounded to the cent (lines 9.38 + 9.38 gave a subtotal of 18.75). Fixed with `roundMoney` everywhere a total is computed.
+- **G-12, tier lost on recalculation:** after a proposal, commission fell back to the global tier. `vendor_orders.vendor_type` is now snapshotted at creation and used. Tiers are now read on the transaction connection.
+- **UNAVAILABLE accepted did nothing:** the falsy guards in `VendorOrderItemRepository.update` dropped writes of 0. They now check for `undefined`.
+- **Rejected proposal left totals stale:** a cancelled vendor order still counted in the customer order. Rejection now recalculates; customer totals sum live vendor orders only.
+
+**Offers (D-P1/D-P2/D-P3), merchant-funded:**
+- Before the transaction, order-service asks marketing-service for offer lines: `POST /internal/offers/effective`, service scope `order`, 1.5 s timeout, 401 → new token once, batches of at most 200 ids.
+- A line is priced at the sale price only if all of these hold:
+  - it is the same store's product;
+  - it is still in its window;
+  - it is cheaper than the current price;
+  - the product's current price equals the reference price the offer was approved at.
+- Otherwise the regular price applies. D-P3's automatic pause is marketing-service's job: Phase A detects price changes there. order-service never charges an offer against a changed price.
+- Weight lines use the sale price per kg.
+- **Snapshot columns** (`schema.sql`, no migrations):
+  - `vendor_order_items`: `original_unit_price`, `offer_id`, `offer_revision`, plus a CHECK that the sale price is below the original;
+  - `vendor_orders` and `customer_orders`: `offer_discount_amount`.
+  - Subtotals are net, so commission, settlement and courier cash are unchanged. The saving is kept up to date through proposals and partial delivery failure.
+- **`POST /orders/quote`** (CUSTOMER):
+  - Request body: the same as create.
+  - Writes nothing.
+  - Not gated by app availability.
+  - Response: per-line regular and charged price, vendor subtotals and savings, delivery fee, total, `quoteHash`, and `offersUnavailable`.
+- **Create with a `quoteHash`:** if the price is no longer the one quoted, create returns **409 `prices_changed`** and writes nothing. Without a quoteHash, an unreachable marketing-service means regular prices.
+- The delivery fee is now rounded to the cent (the quote and the stored order differed by fractions of a cent).
+- Shared `CustomerOrder`/`VendorOrder`/`VendorOrderItem` gained optional `offerDiscountAmount` / `originalUnitPrice` / `offerId`.
+
+**Tests:** order-service 48/48 with the MySQL env:
+- 18 pricing/integration tests: 9 characterization + 9 offer scenarios. The offer scenarios cover: applied, weight, not applied in 4 cases, quote = create, 409, marketing down, proposals on offer lines, unavailable offer line, and settlement of an offer order.
+- 8 client/pricing unit tests.
+- The availability cross-check now allows `POST /quote` (it never calls `assertNewWorkAllowed`).
+
+Build clean. Not run against the live stack.
+
+**Open (business):** in a vendor order with some proposals accepted and some rejected, the vendor order stays CONFIRMED and a rejected item stays priced, although its stock was released. This behaviour is unchanged (it predates Phase C). Decide in Phase E with the customer UI.

@@ -11,4 +11,8 @@ export interface VendorOrderItem {
     unitPrice: number;
     totalPrice: number;
     proposedQuantity?: number;
+    /** Regular price when an approved offer priced this line (unitPrice is the sale price). */
+    originalUnitPrice?: number | null;
+    offerId?: string | null;
+    offerRevision?: number | null;
 }

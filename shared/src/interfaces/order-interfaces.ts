@@ -9,6 +9,8 @@ export interface CustomerOrder {
   subtotal: number;
   deliveryFee: number;
   commissionAmount: number;
+  /** What approved offers save on this order; subtotal and totalAmount are already net of it. */
+  offerDiscountAmount?: number;
   totalAmount: number;
   deliveryAddress: string;
   deliveryLatitude?: number;
@@ -26,6 +28,8 @@ export interface VendorOrder {
   status: VendorOrderStatus;
   subtotal: number;
   commissionAmount: number;
+  /** Merchant-funded offer saving; subtotal is already net of it. */
+  offerDiscountAmount?: number;
   totalAmount: number;
   deliveryId?: string;
   cancellationReason?: string;
@@ -49,6 +53,9 @@ export interface VendorOrderItem {
   actualWeightGrams?: number;
   requestedWeight?: number; // Computed for API (KG)
   actualWeight?: number; // Computed for API (KG)
+  /** Regular price when an approved offer priced the line (unitPrice is then the sale price). */
+  originalUnitPrice?: number | null;
+  offerId?: string | null;
 }
 
 export interface OrderItemProposal {

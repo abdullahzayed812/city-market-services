@@ -5,6 +5,8 @@ CREATE TABLE customer_orders (
   subtotal DECIMAL(10, 2) NOT NULL,
   delivery_fee DECIMAL(10, 2) DEFAULT 0,
   commission_amount DECIMAL(10, 2) DEFAULT 0,
+  -- What approved offers save on this order (display / receipts); subtotal is already net
+  offer_discount_amount DECIMAL(10, 2) NOT NULL DEFAULT 0,
   total_amount DECIMAL(10, 2) NOT NULL,
   delivery_address TEXT NOT NULL,
   delivery_latitude DECIMAL(10, 8),
@@ -22,9 +24,14 @@ CREATE TABLE vendor_orders (
   id VARCHAR(36) PRIMARY KEY,
   customer_order_id VARCHAR(36) NOT NULL,
   vendor_id VARCHAR(36) NOT NULL,
+  -- The vendor's type when the order was placed: proposals recalculate commission with the
+  -- vendor's own tier (vendor, then type, then global) without asking vendor-service again
+  vendor_type VARCHAR(50) DEFAULT NULL,
   status ENUM('DRAFT', 'PENDING', 'PREPARING', 'PROPOSAL_SENT', 'CONFIRMED', 'PICKED_UP', 'ON_THE_WAY', 'DELIVERED', 'CANCELLED') DEFAULT 'DRAFT',
   subtotal DECIMAL(10, 2) NOT NULL,
   commission_amount DECIMAL(10, 2) DEFAULT 0,
+  -- Merchant-funded offer saving: subtotal is the net amount the merchant is paid on
+  offer_discount_amount DECIMAL(10, 2) NOT NULL DEFAULT 0,
   total_amount DECIMAL(10, 2) NOT NULL,
   commission_percentage DECIMAL(5, 2) DEFAULT NULL,
   delivery_id VARCHAR(36),
@@ -71,7 +78,14 @@ CREATE TABLE vendor_order_items (
   unit_price DECIMAL(10, 2) NOT NULL,
   total_price DECIMAL(10, 2) NOT NULL,
   proposed_quantity INT NULL,
+  -- Approved offer applied at creation: unit_price is the sale price, original_unit_price
+  -- the regular price the offer was approved against (NULL: no offer)
+  original_unit_price DECIMAL(10, 2) NULL,
+  offer_id VARCHAR(36) NULL,
+  offer_revision INT NULL,
+  CHECK (original_unit_price IS NULL OR (offer_id IS NOT NULL AND unit_price < original_unit_price)),
   INDEX idx_vendor_order_id (vendor_order_id),
+  INDEX idx_offer_id (offer_id),
   INDEX idx_product_id (product_id),
   UNIQUE INDEX unique_vendor_order_product (vendor_order_id, product_id),
   FOREIGN KEY (vendor_order_id) REFERENCES vendor_orders(id) ON DELETE CASCADE

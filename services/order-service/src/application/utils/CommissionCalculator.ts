@@ -1,3 +1,4 @@
+import { roundMoney } from "@city-market/shared";
 import { CommissionTier } from "../../core/entities/commission-tier.entity";
 
 export class CommissionCalculator {
@@ -29,7 +30,7 @@ export class CommissionCalculator {
         }
 
         return {
-            amount: (amount * tier.percentage) / 100,
+            amount: roundMoney((amount * tier.percentage) / 100),
             percentage: tier.percentage
         };
     }

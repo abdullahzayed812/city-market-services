@@ -19,6 +19,16 @@ export class OrderController {
     }
   };
 
+  // Same body as create; nothing is written
+  quote = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const dto = { ...req.body, customerId: req.user?.userId };
+      res.json(ApiResponse.success(await this.orderService.quoteOrder(dto, req.user?.userId)));
+    } catch (error) {
+      next(error);
+    }
+  };
+
   getStats = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
       const stats = await this.orderService.getOrderStats();

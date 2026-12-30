@@ -12,6 +12,7 @@ import { CatalogHttpClient } from "./infrastructure/http/catalog-http-client";
 import { VendorHttpClient } from "./infrastructure/http/vendor-http-client";
 import { UserHttpClient } from "./infrastructure/http/user-http-client";
 import { OrderPublisher } from "./infrastructure/messaging/OrderPublisher";
+import { MarketingOffersClient } from "./infrastructure/http/marketing-offers-client";
 import { AppExperienceKey, EventType } from "@city-market/shared";
 import {
   errorHandler,
@@ -91,6 +92,9 @@ export const createApp = () => {
       { url: config.marketingServiceUrl, enforcement: config.appAvailabilityEnforcement },
       { appKey: AppExperienceKey.CUSTOMER, tokens: orderServiceAuthenticator, serviceName: "order-service" },
     ),
+    // MEM Phase 2: approved offers (marketing-service /internal/offers/effective, scope "order").
+    // No URL → regular prices; marketing-service down → regular prices for that order.
+    /^https?:\/\//.test(config.marketingServiceUrl ?? "") ? new MarketingOffersClient(config.marketingServiceUrl!, orderServiceAuthenticator) : undefined,
   );
 
   const parsedRedisUrl = new URL(config.redisUrl || "redis://localhost:6379");

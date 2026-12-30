@@ -11,6 +11,8 @@ export const createOrderRoutes = (controller: OrderController): Router => {
   router.get("/delivery-fee", controller.getDeliveryFeePreview);
   // New orders: CUSTOMER user tokens only (P1-08.4); availability is checked in createOrder
   router.post("/", requireCustomerUser, controller.create);
+  // Prices an order as it would be created now (approved offers included); writes nothing
+  router.post("/quote", requireCustomerUser, controller.quote);
   router.get("/customer-orders", controller.getMyOrders);
   router.get("/customer-orders/:id", controller.getCustomerOrderById);
   // Service-to-service (authorize() lets service tokens through): delivery-service list enrichment

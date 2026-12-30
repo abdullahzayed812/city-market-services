@@ -36,8 +36,13 @@ test("the availability client is built only in app.ts, for CUSTOMER", () => {
   assert.doesNotMatch(app, /AppExperienceKey\.FREE_COURIER/);
 });
 
-test("only POST / carries requireCustomerUser", () => {
+// POST /quote (MEM Phase 2) is CUSTOMER-only too but writes nothing, so it is not gated:
+// quoteOrder never calls assertNewWorkAllowed (checked above: createOrder is the only caller).
+test("only POST / and POST /quote carry requireCustomerUser", () => {
   const routes = sources.find((s) => s.file === "presentation/routes/order.routes.ts")!.text;
   const lines = routes.split("\n").filter((l) => l.includes("requireCustomerUser") && !l.trim().startsWith("import"));
-  assert.deepEqual(lines.map((l) => l.trim()), ['router.post("/", requireCustomerUser, controller.create);']);
+  assert.deepEqual(
+    lines.map((l) => l.trim()),
+    ['router.post("/", requireCustomerUser, controller.create);', 'router.post("/quote", requireCustomerUser, controller.quote);'],
+  );
 });

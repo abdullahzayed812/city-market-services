@@ -9,7 +9,8 @@ import { VendorOrder } from "../../core/entities/vendor-order.entity";
 import { VendorOrderItem } from "../../core/entities/vendor-order-item.entity";
 import { OrderItemProposal } from "../../core/entities/order-item-proposal.entity";
 import { CreateOrderDto, ProposeChangesDto, OrderWithItems } from "../../core/dto/order.dto";
-import { CustomerOrderStatus, VendorOrderStatus, ValidationError, NotFoundError, ProposalStatus, EventType } from "@city-market/shared";
+import { CustomerOrderStatus, VendorOrderStatus, ValidationError, NotFoundError, ProposalStatus, EventType, roundMoney } from "@city-market/shared";
+import type { OffersPort } from "../../infrastructure/http/marketing-offers-client";
 import { Database, Logger } from "@city-market/shared/node";
 import { CatalogHttpClient } from "../../infrastructure/http/catalog-http-client";
 import { VendorHttpClient } from "../../infrastructure/http/vendor-http-client";
@@ -53,6 +54,8 @@ export class OrderService {
     private userClient: UserHttpClient,
     /** MEM P1-08.5: CUSTOMER new-work availability. Absent → no check (tests, tools). */
     private availability?: NewOrderAvailability,
+    /** MEM Phase 2: approved offers priced into new orders. Absent → regular prices. */
+    offers?: OffersPort,
   ) {
     this.stateManager = new OrderStateManager(customerOrderRepo, vendorOrderRepo, proposalRepo, statusHistoryRepo, publisher);
     this.proposalManager = new ProposalManager(
@@ -74,6 +77,7 @@ export class OrderService {
       publisher,
       this.stateManager,
       this.commissionTierService,
+      offers,
     );
     this.vendorOrderManager = new VendorOrderManager(vendorOrderRepo, vendorOrderItemRepo, this.stateManager, this.proposalManager);
   }
@@ -89,6 +93,38 @@ export class OrderService {
 
     const result = await this.creationManager.create(dto, userId, (fn) => withTransactionAndEvents(this.db, fn));
     return OrderMapper.mapOrderWithItems(result.order, result.vendorOrders);
+  }
+
+  /**
+   * What the order would cost if placed now (no writes, no availability or penalty check): each
+   * line's regular and charged price, offer savings, totals, delivery fee and the quoteHash the
+   * customer app sends back with the order. Cart and checkout display these numbers.
+   */
+  async quoteOrder(dto: CreateOrderDto, userId?: string) {
+    const p = await this.creationManager.price(dto, userId);
+    return {
+      quoteHash: p.quoteHash,
+      subtotal: p.totalSubtotal,
+      offerDiscountAmount: p.totalOfferDiscount,
+      deliveryFee: p.deliveryFee,
+      totalAmount: p.totalAmount,
+      offersUnavailable: p.offersUnavailable,
+      vendors: p.vendorOrdersData.map((vo) => ({
+        vendorId: vo.vendorId,
+        subtotal: vo.subtotal,
+        offerDiscountAmount: vo.offerDiscountAmount,
+        items: vo.items.map((i: any) => ({
+          vendorProductId: i.vendorProductId,
+          productName: i.productName,
+          quantity: i.quantity ?? null,
+          weightGrams: i.requestedWeightGrams ?? null,
+          unitPrice: i.unitPrice,
+          originalUnitPrice: i.originalUnitPrice,
+          offerId: i.offerId,
+          totalPrice: i.totalPrice,
+        })),
+      })),
+    };
   }
 
   // withCustomerName: admins see who placed the order (customers already know)
@@ -465,9 +501,14 @@ export class OrderService {
       }
 
       // Same convention as a vendor cancellation: order totals cover the vendor orders still in it
-      const subtotal = remaining.reduce((sum, vo) => sum + Number(vo.subtotal), 0);
-      const commissionAmount = remaining.reduce((sum, vo) => sum + Number(vo.commissionAmount), 0);
-      await this.customerOrderRepo.update(customerOrderId, { subtotal, totalAmount: subtotal + Number(co.deliveryFee), commissionAmount }, connection);
+      const subtotal = roundMoney(remaining.reduce((sum, vo) => sum + Number(vo.subtotal), 0));
+      const commissionAmount = roundMoney(remaining.reduce((sum, vo) => sum + Number(vo.commissionAmount), 0));
+      const offerDiscountAmount = roundMoney(remaining.reduce((sum, vo) => sum + Number(vo.offerDiscountAmount ?? 0), 0));
+      await this.customerOrderRepo.update(
+        customerOrderId,
+        { subtotal, totalAmount: roundMoney(subtotal + Number(co.deliveryFee)), commissionAmount, offerDiscountAmount },
+        connection,
+      );
       await this.stateManager.recordStatusChange({ customerOrderId }, co.status, `Part of the order failed delivery: ${reason}`, connection);
 
       if (items.length > 0) await this.publisher.publishOrderStockReleaseRequested({ orderId: customerOrderId, items });

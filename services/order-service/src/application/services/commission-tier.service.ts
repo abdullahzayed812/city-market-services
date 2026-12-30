@@ -5,8 +5,8 @@ import { ICommissionTierRepository } from "../../core/interfaces/commission-tier
 export class CommissionTierService {
     constructor(private tierRepository: ICommissionTierRepository) { }
 
-    async getAllTiers(): Promise<CommissionTier[]> {
-        return this.tierRepository.findAll();
+    async getAllTiers(connection?: any): Promise<CommissionTier[]> {
+        return this.tierRepository.findAll(connection);
     }
 
     async getTierById(id: string): Promise<CommissionTier | null> {

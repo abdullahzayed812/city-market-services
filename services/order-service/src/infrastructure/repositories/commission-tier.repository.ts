@@ -1,4 +1,4 @@
-import { Pool, RowDataPacket } from "mysql2/promise";
+import { Pool, PoolConnection, RowDataPacket } from "mysql2/promise";
 import { Database } from "@city-market/shared/node";
 import { CommissionTier } from "../../core/entities/commission-tier.entity";
 import { ICommissionTierRepository } from "../../core/interfaces/commission-tier.repository";
@@ -10,9 +10,9 @@ export class CommissionTierRepository implements ICommissionTierRepository {
     this.pool = this.db.getPool();
   }
 
-  async findAll(): Promise<CommissionTier[]> {
+  async findAll(connection?: PoolConnection): Promise<CommissionTier[]> {
     const query = "SELECT * FROM commission_tiers ORDER BY min_amount ASC";
-    const [rows] = await this.pool.query<RowDataPacket[]>(query);
+    const [rows] = await (connection ?? this.pool).query<RowDataPacket[]>(query);
     return rows.map((row) => this.mapToEntity(row));
   }
 

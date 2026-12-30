@@ -17,9 +17,9 @@ export class CustomerOrderRepository implements ICustomerOrderRepository {
     const query = `
       INSERT INTO customer_orders (
         id, customer_id, status, subtotal, delivery_fee,
-        commission_amount, total_amount, delivery_address, delivery_latitude,
+        commission_amount, offer_discount_amount, total_amount, delivery_address, delivery_latitude,
         delivery_longitude, customer_notes
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `;
     await conn.query(query, [
       order.id,
@@ -28,6 +28,7 @@ export class CustomerOrderRepository implements ICustomerOrderRepository {
       order.subtotal,
       order.deliveryFee,
       order.commissionAmount,
+      order.offerDiscountAmount ?? 0,
       order.totalAmount,
       order.deliveryAddress,
       order.deliveryLatitude || null,
@@ -151,6 +152,10 @@ export class CustomerOrderRepository implements ICustomerOrderRepository {
       fields.push("total_amount = ?");
       values.push(data.totalAmount);
     }
+    if (data.offerDiscountAmount !== undefined) {
+      fields.push("offer_discount_amount = ?");
+      values.push(data.offerDiscountAmount);
+    }
 
     if (fields.length === 0) return;
 
@@ -201,6 +206,7 @@ export class CustomerOrderRepository implements ICustomerOrderRepository {
       subtotal: parseFloat(row.subtotal),
       deliveryFee: parseFloat(row.delivery_fee),
       commissionAmount: parseFloat(row.commission_amount),
+      offerDiscountAmount: parseFloat(row.offer_discount_amount ?? 0),
       totalAmount: parseFloat(row.total_amount),
       deliveryAddress: row.delivery_address,
       deliveryLatitude: row.delivery_latitude,

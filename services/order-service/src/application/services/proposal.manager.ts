@@ -16,9 +16,11 @@ import {
   NotFoundError,
   MeasurementType,
   PricingStrategyFactory,
+  roundMoney,
 } from "@city-market/shared";
 import { randomUUID } from "crypto";
 import { CommissionCalculator } from "../utils/CommissionCalculator";
+import { storedLineDiscount } from "../utils/order-pricing";
 import { CommissionTierService } from "./commission-tier.service";
 import { config } from "../../config/env";
 
@@ -74,7 +76,7 @@ export class ProposalManager {
 
         // Always update the actual weight and price on the item immediately
         const strategy = PricingStrategyFactory.getStrategy(MeasurementType.WEIGHT);
-        const newTotalPrice = strategy.calculateTotal(orderItem.unitPrice, item.proposedWeightGrams);
+        const newTotalPrice = roundMoney(strategy.calculateTotal(orderItem.unitPrice, item.proposedWeightGrams));
         await this.vendorOrderItemRepo.update(
           orderItem.id,
           {
@@ -175,7 +177,7 @@ export class ProposalManager {
         lockedItem.id,
         {
           quantity: proposal.proposedQuantity,
-          totalPrice: lockedItem.unitPrice * proposal.proposedQuantity,
+          totalPrice: roundMoney(lockedItem.unitPrice * proposal.proposedQuantity),
           proposedQuantity: null as any,
         },
         connection,
@@ -186,7 +188,7 @@ export class ProposalManager {
         items: [{ vendorProductId: lockedItem.vendorProductId, quantity: 0, weightGrams: lockedItem.requestedWeightGrams! }],
       });
       const strategy = PricingStrategyFactory.getStrategy(MeasurementType.WEIGHT);
-      const newTotalPrice = strategy.calculateTotal(lockedItem.unitPrice, proposal.proposedWeightGrams);
+      const newTotalPrice = roundMoney(strategy.calculateTotal(lockedItem.unitPrice, proposal.proposedWeightGrams));
       await this.vendorOrderItemRepo.update(
         lockedItem.id,
         {
@@ -259,6 +261,8 @@ export class ProposalManager {
       await this.cancelOrder(co, connection);
     } else {
       await this.stateManager.syncVendorOrderStatus(lockedVo.id, connection);
+      // A shop order cancelled by the rejection no longer counts in what the customer pays
+      await this.recalculateTotals(lockedVo.id, connection);
       await this.stateManager.syncCustomerOrderStatus(co.id, connection);
     }
   }
@@ -375,11 +379,21 @@ export class ProposalManager {
     const lockedVo = await this.vendorOrderRepo.findByIdWithLock(vendorOrderId, connection);
     if (!lockedVo) return;
 
-    const tiers = await this.commissionTierService.getAllTiers();
+    // On this transaction's connection: a second pool connection could wait forever (pool deadlock)
+    const tiers = await this.commissionTierService.getAllTiers(connection);
 
     const items = await this.vendorOrderItemRepo.findByVendorOrder(vendorOrderId, connection);
-    const newSubtotal = items.reduce((sum, item) => sum + item.totalPrice, 0);
-    const { amount: commissionAmount, percentage: commissionPercentage } = CommissionCalculator.calculate(newSubtotal, tiers);
+    const newSubtotal = roundMoney(items.reduce((sum, item) => sum + Number(item.totalPrice), 0));
+    // The vendor's own tier (vendor, then type, then global), as when the order was placed
+    const { amount: commissionAmount, percentage: commissionPercentage } = CommissionCalculator.calculate(
+      newSubtotal,
+      tiers,
+      lockedVo.vendorId,
+      lockedVo.vendorType ?? undefined,
+    );
+
+    // Lines keep their unit price (the offer's sale price when one applied); the saving follows the amounts
+    const offerDiscountAmount = roundMoney(items.reduce((sum, item) => sum + storedLineDiscount(item), 0));
 
     await this.vendorOrderRepo.update(
       vendorOrderId,
@@ -388,20 +402,24 @@ export class ProposalManager {
         totalAmount: newSubtotal,
         commissionAmount,
         commissionPercentage,
+        offerDiscountAmount,
       },
       connection,
     );
 
     const allVo = await this.vendorOrderRepo.findByCustomerOrder(co.id, connection);
-    const customerSubtotal = allVo.reduce((sum, v) => sum + (v.status !== VendorOrderStatus.CANCELLED ? v.subtotal : 0), 0);
-    const customerCommissionAmount = allVo.reduce((sum, v) => sum + (v.status !== VendorOrderStatus.CANCELLED ? v.commissionAmount : 0), 0);
+    const live = allVo.filter((v) => v.status !== VendorOrderStatus.CANCELLED);
+    const customerSubtotal = roundMoney(live.reduce((sum, v) => sum + Number(v.subtotal), 0));
+    const customerCommissionAmount = roundMoney(live.reduce((sum, v) => sum + Number(v.commissionAmount), 0));
+    const customerOfferDiscount = roundMoney(live.reduce((sum, v) => sum + Number(v.offerDiscountAmount ?? 0), 0));
 
     await this.customerOrderRepo.update(
       co.id,
       {
         subtotal: customerSubtotal,
-        totalAmount: customerSubtotal + co.deliveryFee,
+        totalAmount: roundMoney(customerSubtotal + Number(co.deliveryFee)),
         commissionAmount: customerCommissionAmount,
+        offerDiscountAmount: customerOfferDiscount,
       },
       connection,
     );

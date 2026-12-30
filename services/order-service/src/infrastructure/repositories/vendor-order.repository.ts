@@ -15,19 +15,21 @@ export class VendorOrderRepository implements IVendorOrderRepository {
     const conn = connection || this.pool;
     const query = `
         INSERT INTO vendor_orders (
-          id, customer_order_id, vendor_id, status, subtotal,
-          commission_amount, commission_percentage, total_amount, 
+          id, customer_order_id, vendor_id, vendor_type, status, subtotal,
+          commission_amount, commission_percentage, offer_discount_amount, total_amount,
           delivery_id, settlement_id
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `;
     await conn.query(query, [
       order.id,
       order.customerOrderId,
       order.vendorId,
+      order.vendorType ?? null,
       order.status,
       order.subtotal,
       order.commissionAmount || 0,
       order.commissionPercentage || null,
+      order.offerDiscountAmount ?? 0,
       order.totalAmount,
       order.deliveryId || null,
       order.settlementId || null,
@@ -87,7 +89,9 @@ export class VendorOrderRepository implements IVendorOrderRepository {
         voi.requested_weight_grams AS item_requested_weight_grams,
         voi.actual_weight_grams AS item_actual_weight_grams,
         voi.unit_price AS item_unit_price,
-        voi.total_price AS item_total_price
+        voi.total_price AS item_total_price,
+        voi.original_unit_price AS item_original_unit_price,
+        voi.offer_id AS item_offer_id
       FROM vendor_orders vo
       INNER JOIN customer_orders co ON co.id = vo.customer_order_id
       LEFT JOIN vendor_order_items voi ON vo.id = voi.vendor_order_id
@@ -119,6 +123,7 @@ export class VendorOrderRepository implements IVendorOrderRepository {
           status: row.status,
           subtotal: parseFloat(row.subtotal),
           commissionAmount: parseFloat(row.commission_amount),
+          offerDiscountAmount: parseFloat(row.offer_discount_amount ?? 0),
           totalAmount: parseFloat(row.total_amount),
           deliveryId: row.delivery_id,
           cancellationReason: row.cancellation_reason,
@@ -142,6 +147,8 @@ export class VendorOrderRepository implements IVendorOrderRepository {
           actualWeightGrams: row.item_actual_weight_grams,
           unitPrice: parseFloat(row.item_unit_price),
           totalPrice: parseFloat(row.item_total_price),
+          originalUnitPrice: row.item_original_unit_price === null ? null : parseFloat(row.item_original_unit_price),
+          offerId: row.item_offer_id ?? null,
         });
       }
     }
@@ -201,6 +208,10 @@ export class VendorOrderRepository implements IVendorOrderRepository {
     if (data.commissionPercentage !== undefined) {
       fields.push("commission_percentage = ?");
       values.push(data.commissionPercentage);
+    }
+    if (data.offerDiscountAmount !== undefined) {
+      fields.push("offer_discount_amount = ?");
+      values.push(data.offerDiscountAmount);
     }
     if (data.settlementId) {
       fields.push("settlement_id = ?");
@@ -321,9 +332,11 @@ export class VendorOrderRepository implements IVendorOrderRepository {
       id: row.id,
       customerOrderId: row.customer_order_id,
       vendorId: row.vendor_id,
+      vendorType: row.vendor_type ?? null,
       status: row.status,
       subtotal: parseFloat(row.subtotal),
       commissionAmount: parseFloat(row.commission_amount || 0),
+      offerDiscountAmount: parseFloat(row.offer_discount_amount ?? 0),
       commissionPercentage: row.commission_percentage ? parseFloat(row.commission_percentage) : undefined,
       totalAmount: parseFloat(row.total_amount),
       deliveryId: row.delivery_id,
