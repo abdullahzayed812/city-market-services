@@ -16,6 +16,7 @@ import CommissionTiers from "./pages/CommissionTiers.tsx";
 import DeliveryFeeTiers from "./pages/DeliveryFeeTiers.tsx";
 import AppExperience from "./pages/AppExperience.tsx";
 import AppExperienceApp from "./pages/AppExperienceApp.tsx";
+import Marketing from "./pages/Marketing.tsx";
 import LoginPage from "./pages/LoginPage.tsx";
 import NotificationsPage from "./pages/NotificationsPage.tsx";
 import ProtectedRoute from "./components/ProtectedRoute.tsx";
@@ -52,6 +53,7 @@ function App() {
               {/* MEM: the five public apps; the page reads permissions/me, marketing-service enforces them */}
               <Route path="app-experience" element={<AppExperience />} />
               <Route path="app-experience/:appKey" element={<AppExperienceApp />} />
+              <Route path="marketing" element={<Marketing />} />
               <Route path="delivery-fee-tiers" element={<DeliveryFeeTiers />} />
               <Route path="categories" element={<CategoriesManagement />} />
               <Route path="notifications" element={<NotificationsPage />} />

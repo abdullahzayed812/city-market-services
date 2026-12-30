@@ -297,3 +297,19 @@ Homepage: customers get `DEFAULT_HOME_SECTIONS` (today's page) until the first p
 **Other services:** catalog — price history, sales counters (`order.delivered`, once per order), `GET /products/best-selling`, `POST /products/bulk`, price changes published; vendor — `GET /vendors/nearby`, non-admin lists exclude inactive/suspended stores; media — marketing image uploads (admin public, merchant private + promote), `DELETE /media/file` admin/service only (R-3).
 
 Not in Phase A: order pricing (Phase C), client UIs (B, D, E).
+
+## Phase B — implemented (2026-12-30): Admin web + Admin mobile
+
+**Shared client** `shared/src/utils/marketing/admin-client.ts` (used by both admin apps): typed API for campaigns, placements, ads, offers, homepage, stats and image upload; `marketingAdminCapabilities` (MANAGE / APPROVE independent, either reads); per-state action helpers mirroring marketing-service (`offerAdminActions`, `campaignAdminActions`, `adAdminActions`); `isMarketingConflict`; `MarketingHomeLayoutError` (server issues per section). `home-layout.ts` gained `newHomeSection`, `HOME_SOURCE_MODES`, `homeSourceWithMode` so both editors start sections the same way.
+
+**Admin web** `/marketing` (sidebar "Marketing"; tabs follow permissions, `?tab=` deep links):
+- Offer review: queue filters, line table (price at submission vs current catalog price vs offer price), approve disabled on any mismatch or when the catalog is unavailable, reject needs a reason (≥ 5 letters/digits), pause/resume, history. Notification `ADMIN_OFFER_REVIEW` opens `/marketing?tab=offers&offer=<id>`.
+- Campaigns: list, form (bilingual texts, R2 banner upload, window/deadline, kind, discount bounds, product limit, eligibility by type/store/category, visibility), publish/pause/archive with confirmation; rules read-only after publish.
+- Ads & placements: placement on/off and item limit; ads with R2 upload for the placement's shape, destination pickers (https-only links), window, priority, status actions, 30-day views/clicks/CTR.
+- Customer homepage: section editor (add, remove, reorder, enable, titles, style, limit, source and its fields, visibility), save draft, live preview, publish with note, versions and restore. Server layout issues are shown on the affected section.
+
+**Admin mobile** (`mobile/Admin`, own repo): More → Marketing hub; offer queue and review (also in Review hub with unread badge; push tap and `citymarketadmin://offers/<id>` open the review), campaigns list/form with banner upload, ads/placements and ad form with upload, homepage editor (reorder, on/off, edit, add, remove, save, preview, publish, restore). Section visibility is shown and preserved on mobile; it is edited on the web.
+
+**Fix:** mobile unread summary treats a missing list as empty (a notification-service older than the app no longer crashes the Review hub).
+
+**Tests:** shared 381/381 (+7 admin-client); admin web vitest 23/23 (+10 marketing), typecheck/lint/build clean; admin mobile jest 43/43 (+9 marketing), typecheck clean, lint 0 errors (5 pre-existing MainTabs warnings). Not verified on a device or against the live stack.

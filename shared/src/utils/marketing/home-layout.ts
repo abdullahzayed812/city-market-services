@@ -89,6 +89,69 @@ export const HOME_SECTION_RULES: Record<HomeSectionType, { source: HomeSectionSo
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const isObj = (v: unknown): v is Record<string, any> => typeof v === "object" && v !== null && !Array.isArray(v);
 
+/** The source a new section of `type` starts with (editors then let the admin change it). */
+export function defaultHomeSectionSource(type: HomeSectionType): HomeSectionSource {
+  switch (HOME_SECTION_RULES[type].source) {
+    case "PLACEMENT":
+      return { kind: "PLACEMENT", placementKey: type === HomeSectionType.BANNER_CAROUSEL ? "CUSTOMER_HOME_HERO" : "CUSTOMER_HOME_INLINE_1" };
+    case "CATEGORIES":
+      return { kind: "CATEGORIES", mode: "ALL" };
+    case "STORES":
+      return { kind: "STORES", mode: "NEARBY", radiusKm: 10 };
+    case "PRODUCTS":
+      return { kind: "PRODUCTS", mode: "BEST_SELLING", days: 30 };
+    case "OFFERS":
+      return { kind: "OFFERS", mode: "ALL_ACTIVE" };
+    case "CAMPAIGN":
+      return { kind: "CAMPAIGN", campaignId: "" };
+    default:
+      return { kind: "NONE" };
+  }
+}
+
+/** A new, enabled section of `type` with that type's first style; `id` must be a fresh UUID. */
+export function newHomeSection(type: HomeSectionType, id: string): HomeSection {
+  const rule = HOME_SECTION_RULES[type];
+  return {
+    id,
+    type,
+    enabled: true,
+    title: rule.titled ? { ar: "", en: "" } : null,
+    style: rule.styles[0],
+    limit: 10,
+    source: defaultHomeSectionSource(type),
+    visibility: {},
+    showSeeAll: false,
+  };
+}
+
+/** The source's mode options for a section kind (kinds without modes: none). */
+export const HOME_SOURCE_MODES: Partial<Record<HomeSectionSource["kind"], readonly string[]>> = {
+  CATEGORIES: ["ALL", "SELECTED"],
+  STORES: ["NEARBY", "ALL", "BY_TYPE", "SELECTED"],
+  PRODUCTS: ["BEST_SELLING", "NEW_ARRIVALS", "CATEGORY", "SELECTED"],
+  OFFERS: ["ALL_ACTIVE", "CAMPAIGN"],
+};
+
+/** A source of `kind` switched to `mode`, with that mode's own fields at safe defaults. */
+export function homeSourceWithMode(kind: HomeSectionSource["kind"], mode: string): HomeSectionSource {
+  const extra: Record<string, unknown> =
+    mode === "NEARBY"
+      ? { radiusKm: 10 }
+      : mode === "BY_TYPE"
+        ? { vendorType: VendorType.Supermarket }
+        : mode === "BEST_SELLING"
+          ? { days: 30 }
+          : mode === "SELECTED"
+            ? { [kind === "STORES" ? "vendorIds" : kind === "PRODUCTS" ? "productIds" : "categoryIds"]: [] }
+            : mode === "CATEGORY"
+              ? { categoryId: "" }
+              : mode === "CAMPAIGN"
+                ? { campaignId: "" }
+                : {};
+  return { kind, mode, ...extra } as HomeSectionSource;
+}
+
 export interface HomeLayoutIssue {
   /** Index of the section, or -1 for the whole layout. */
   index: number;
