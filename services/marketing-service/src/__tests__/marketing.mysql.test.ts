@@ -392,6 +392,9 @@ describe("Phase 2 marketing platform on MySQL", { skip: !host && "set MARKETING_
     assert.equal(home0.body.data.layoutVersion, 0);
     const types = home0.body.data.sections.map((s: any) => s.type);
     assert.ok(types.includes("OFFERS") && types.includes("STORES"));
+    // Store cards show open/closed: the feed carries the shop status
+    const storesSection = home0.body.data.sections.find((s: any) => s.type === "STORES");
+    assert.ok(storesSection.items.every((v: any) => typeof v.status === "string" && v.status.length > 0));
     const offersSection = home0.body.data.sections.find((s: any) => s.type === "OFFERS");
     assert.equal(offersSection.items[0].offer.salePrice, 9);
 

@@ -57,6 +57,8 @@ const storeView = (v: VendorInfo) => ({
   shopName: v.shopName,
   storeImage: v.storeImage,
   type: v.type,
+  /** OPEN / CLOSED: the apps show whether the store takes orders now */
+  status: v.status,
   averageRating: v.averageRating,
   totalRatings: v.totalRatings,
   address: v.address,

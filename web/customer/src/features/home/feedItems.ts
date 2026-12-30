@@ -22,6 +22,7 @@ export const toVendor = (s: FeedStore): Vendor => ({
   shopName: s.shopName,
   type: s.type ?? '',
   storeImage: s.storeImage ?? undefined,
+  isOpen: s.status === 'OPEN',
   rating: s.averageRating || undefined,
   reviewCount: s.totalRatings || undefined,
   address: s.address ?? undefined,

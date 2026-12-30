@@ -40,6 +40,8 @@ export interface FeedStore {
   shopName: string;
   storeImage: string | null;
   type: string | null;
+  /** ShopStatus: OPEN / CLOSED */
+  status: string;
   averageRating: number;
   totalRatings: number;
   address: string | null;
