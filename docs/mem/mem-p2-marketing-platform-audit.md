@@ -352,3 +352,34 @@ Not in Phase A: order pricing (Phase C), client UIs (B, D, E).
 Build clean. Not run against the live stack.
 
 **Open (business):** in a vendor order with some proposals accepted and some rejected, the vendor order stays CONFIRMED and a rejected item stays priced, although its stock was released. This behaviour is unchanged (it predates Phase C). Decide in Phase E with the customer UI.
+
+## Phase D — implemented (2026-12-30): Vendor web + Vendor mobile offers
+
+**Shared** `shared/src/utils/marketing/merchant-client.ts`, used by both vendor apps:
+- `createMarketingMerchantApi`: open campaigns, own offers, preview, create/update (draft or submit), submit/withdraw/pause/resume with the expected revision, and the private offer-image upload.
+- `offerMerchantActions`: what each state allows, the same rules as marketing-service. It includes `needsResubmit` for a `PRICE_CHANGED` pause.
+- `previewOfferLine` and `offerWindowProblem`: form pre-checks with the server's error codes, based on the shared `computeOfferLine`.
+
+**Vendor web** (`/offers`, sidebar "Offers & campaigns"):
+- Open campaigns: rules, window, deadline, discount range, product limit, instructions, terms. When a campaign is blocked, the reason is shown.
+- The offer editor:
+  - picks from the store's products, limited to the campaign's categories;
+  - each line takes a percentage off or an offer price, with a live preview of the offer price (per kg for weight products);
+  - offer window, bilingual title and description, square R2 image uploaded privately;
+  - save as draft or submit;
+  - warns that editing a live offer takes it off until re-approved.
+- My offers: filtered by status. The detail view shows the status explanation, the reviewer's note, the pause reason and history, and the actions allowed in that state. On a revision conflict, it reloads and says so.
+
+**Vendor mobile** (own repo): the same flow in the Products stack (Offers / OfferForm / OfferDetail), with an entry in the Products header. Push taps: `MARKETING_OFFER` opens the offer; `MARKETING_CAMPAIGN` opens open campaigns. Dates are typed as `YYYY-MM-DD HH:MM` (the app has no date picker). The image upload uses React Native multipart with a 60 s timeout.
+
+**Fixes:** mobile/Vendor's existing type error in `OrderPreparationModal` (proposal list typing; behaviour unchanged) and an unused import in the same file.
+
+**Tests:**
+
+| Package | Result |
+|---|---|
+| shared | 386/386 (+5 merchant client) |
+| vendor web | vitest 21/21 (+7 offers); typecheck and build clean; my files lint clean (71 lint problems in other files, unchanged) |
+| vendor mobile | jest 11/11 (+7 offers) and tsc clean. `App.test.tsx` fails to load `react-native-config`; it failed the same way before this phase. |
+
+Not verified on a device or against the live stack.

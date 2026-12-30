@@ -4,6 +4,7 @@ import Dashboard from "./pages/Dashboard";
 import Orders from "./pages/Orders";
 import Products from "./pages/Products";
 import ProductSubmissions from "./pages/ProductSubmissions";
+import Offers from "./pages/Offers";
 import Inventory from "./pages/Inventory";
 import Payouts from "./pages/Payouts";
 import Profile from "./pages/Profile";
@@ -48,6 +49,7 @@ function App() {
                 <Route path="/orders" element={<Orders />} />
                 <Route path="/products" element={<Products />} />
                 <Route path="/product-submissions" element={<ProductSubmissions />} />
+                <Route path="/offers" element={<Offers />} />
                 <Route path="/inventory" element={<Inventory />} />
                 <Route path="/payouts" element={<Payouts />} />
                 <Route path="/reviews" element={<Reviews />} />
