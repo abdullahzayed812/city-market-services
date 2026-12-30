@@ -300,5 +300,19 @@
   "notification_admin_new_order_title": "طلب جديد",
   "notification_admin_new_order_message": "تم إنشاء الطلب #{{orderId}} وهو بانتظار التاجر.",
   "notification_admin_order_cancelled_title": "تم إلغاء طلب",
-  "notification_admin_order_cancelled_message": "تم إلغاء الطلب #{{orderId}}."
+  "notification_admin_order_cancelled_message": "تم إلغاء الطلب #{{orderId}}.",
+  "notification_campaign_published_title": "حملة جديدة: {{campaignTitleAr}}",
+  "notification_campaign_published_message": "يمكن لمتجرك المشاركة في \"{{campaignTitleAr}}\". أرسل عروضك قبل {{deadline}}.",
+  "notification_offer_approved_title": "تمت الموافقة على العرض",
+  "notification_offer_approved_message": "تمت الموافقة على عرضك في \"{{campaignTitleAr}}\" وسيبدأ في موعده.",
+  "notification_offer_rejected_title": "لم تتم الموافقة على العرض",
+  "notification_offer_rejected_message": "لم تتم الموافقة على عرضك في \"{{campaignTitleAr}}\". افتحه لمعرفة السبب، ثم عدّله وأعد إرساله.",
+  "notification_offer_paused_title": "تم إيقاف العرض مؤقتاً",
+  "notification_offer_paused_message": "أوقف فريق CityMarket عرضك في \"{{campaignTitleAr}}\" مؤقتاً.",
+  "notification_offer_resumed_title": "تم استئناف العرض",
+  "notification_offer_resumed_message": "عرضك في \"{{campaignTitleAr}}\" فعّال من جديد.",
+  "notification_offer_price_changed_title": "تم إيقاف العرض: تغيّر السعر",
+  "notification_offer_price_changed_message": "تغيّر سعر \"{{productName}}\" لذلك تم إيقاف عرضك مؤقتاً. عدّل العرض وأعد إرساله للمراجعة.",
+  "notification_admin_offer_submitted_title": "عرض جديد للمراجعة",
+  "notification_admin_offer_submitted_message": "أرسل {{shopName}} عرضاً في \"{{campaignTitleAr}}\"."
 }

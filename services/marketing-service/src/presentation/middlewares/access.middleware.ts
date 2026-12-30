@@ -93,3 +93,17 @@ export const requireAnyPermission = (permissions: readonly AdminPermission[], ve
     return next(new UnauthorizedError("stale_permission_claim"));
   };
 };
+
+/**
+ * /merchant/* and /customer/*: a user token with one of `roles`. Service tokens are refused
+ * (403): these routes act for a person.
+ */
+export const requireUserRole = (...roles: UserRole[]) => {
+  if (roles.length === 0) throw new Error("requireUserRole needs at least one role");
+  return (req: AuthenticatedRequest, _res: Response, next: NextFunction) => {
+    if (req.authType === "service" || req.service) return next(new ForbiddenError("insufficient_permissions"));
+    if (!req.user) return next(new UnauthorizedError("unauthorized"));
+    if (!roles.includes(req.user.role as UserRole)) return next(new ForbiddenError("insufficient_permissions"));
+    next();
+  };
+};

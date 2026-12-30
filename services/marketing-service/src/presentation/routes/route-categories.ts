@@ -5,7 +5,9 @@ import { PublicAppConfigController } from "../controllers/public-app-config.cont
 import { AppExperienceAdminController } from "../controllers/app-experience-admin.controller";
 import { AppAvailabilityController } from "../controllers/app-availability.controller";
 import { publicRateLimit, PublicRateLimitOptions } from "../middlewares/public-rate-limit.middleware";
-import { requireAdminUser, requireAnyPermission, requireServiceScope } from "../middlewares/access.middleware";
+import { requireAdminUser, requireAnyPermission, requireServiceScope, requireUserRole } from "../middlewares/access.middleware";
+import { CustomerMarketingController, InternalOffersController, MarketingAdminController, MerchantMarketingController } from "../controllers/marketing.controller";
+import { UserRole } from "@city-market/shared";
 import { notFound } from "../middlewares/not-found.middleware";
 
 // The three route categories. nginx and the dev api-gateway strip /api/v1/marketing, so
@@ -14,7 +16,7 @@ import { notFound } from "../middlewares/not-found.middleware";
 // router's guard then applies to them automatically. Every path that passes a guard and
 // matches no endpoint ends in that router's 404.
 
-export type RouteCategory = "public" | "admin" | "internal";
+export type RouteCategory = "public" | "admin" | "internal" | "merchant" | "customer";
 
 /**
  * Extra handlers mounted inside a category router, after its guard and before its 404.
@@ -82,6 +84,7 @@ export const createAdminRoutes = (
   permissionVerifier: PermissionVerifier,
   appExperience?: AppExperienceAdminController,
   extra?: ExtraRoutes["admin"],
+  marketing?: MarketingAdminController,
 ): Router => {
   const router = Router();
   router.use(authenticate, requireAdminUser);
@@ -111,7 +114,88 @@ export const createAdminRoutes = (
     router.get(`${base}/:appKey/rules/:ruleId/audit`, read, c.ruleAudit);
   }
 
+  if (marketing) mountMarketingAdmin(router, marketing, permissionVerifier);
+
   extra?.(router, { permissionVerifier });
+  router.use(notFound);
+  return router;
+};
+
+/**
+ * /admin/marketing/* (Phase 2, D-P12):
+ * - MARKETING_MANAGE: campaigns, ads, placements, homepage layout, stats
+ * - MARKETING_APPROVE: offer decisions (approve, reject, pause, resume)
+ * - reads of campaigns and offers: either (a reviewer needs the campaign's rules)
+ * No implicit grants: APP_CONTROL / APP_EMERGENCY open none of these.
+ */
+function mountMarketingAdmin(router: Router, c: MarketingAdminController, verifier: PermissionVerifier) {
+  const manage = requirePermission(AdminPermission.MARKETING_MANAGE, verifier);
+  const approve = requirePermission(AdminPermission.MARKETING_APPROVE, verifier);
+  const read = requireAnyPermission([AdminPermission.MARKETING_MANAGE, AdminPermission.MARKETING_APPROVE], verifier);
+  const m = "/marketing";
+  router.get(`${m}/campaigns`, read, c.listCampaigns);
+  router.post(`${m}/campaigns`, manage, c.createCampaign);
+  router.get(`${m}/campaigns/:id`, read, c.getCampaign);
+  router.put(`${m}/campaigns/:id`, manage, c.updateCampaign);
+  router.post(`${m}/campaigns/:id/publish`, manage, c.publishCampaign);
+  router.post(`${m}/campaigns/:id/pause`, manage, c.pauseCampaign);
+  router.post(`${m}/campaigns/:id/archive`, manage, c.archiveCampaign);
+
+  router.get(`${m}/placements`, manage, c.listPlacements);
+  router.put(`${m}/placements/:key`, manage, c.updatePlacement);
+  router.get(`${m}/ads`, manage, c.listAds);
+  router.post(`${m}/ads`, manage, c.createAd);
+  router.get(`${m}/ads/:id`, manage, c.getAd);
+  router.put(`${m}/ads/:id`, manage, c.updateAd);
+  router.post(`${m}/ads/:id/status`, manage, c.setAdStatus);
+
+  router.get(`${m}/offers`, read, c.listOffers);
+  router.get(`${m}/offers/:id`, read, c.getOffer);
+  router.post(`${m}/offers/:id/approve`, approve, c.approveOffer);
+  router.post(`${m}/offers/:id/reject`, approve, c.rejectOffer);
+  router.post(`${m}/offers/:id/pause`, approve, c.pauseOffer);
+  router.post(`${m}/offers/:id/resume`, approve, c.resumeOffer);
+
+  router.get(`${m}/home`, manage, c.getHomeDraft);
+  router.put(`${m}/home`, manage, c.saveHomeDraft);
+  router.post(`${m}/home/publish`, manage, c.publishHome);
+  router.post(`${m}/home/rollback`, manage, c.rollbackHome);
+  router.post(`${m}/home/preview`, manage, c.previewHome);
+  router.get(`${m}/home/versions`, manage, c.homeVersions);
+  router.get(`${m}/home/versions/:version`, manage, c.homeVersion);
+
+  router.get(`${m}/stats`, manage, c.stats);
+}
+
+/** /merchant/*: VENDOR user tokens; the store is resolved from the token (controller). */
+export const createMerchantRoutes = (c: MerchantMarketingController): Router => {
+  const router = Router();
+  router.use(authenticate, requireUserRole(UserRole.VENDOR));
+  router.get("/campaigns", c.campaigns);
+  router.get("/campaigns/:id", c.campaign);
+  router.get("/offers", c.listOffers);
+  router.post("/offers", c.createOffer);
+  router.post("/offers/preview", c.previewOffer);
+  router.get("/offers/:id", c.getOffer);
+  router.put("/offers/:id", c.updateOffer);
+  router.post("/offers/:id/submit", c.submitOffer);
+  router.post("/offers/:id/withdraw", c.withdrawOffer);
+  router.post("/offers/:id/pause", c.pauseOffer);
+  router.post("/offers/:id/resume", c.resumeOffer);
+  router.use(notFound);
+  return router;
+};
+
+/** /customer/*: CUSTOMER (and ADMIN, for support) user tokens. Analytics events are rate limited. */
+export const createCustomerRoutes = (c: CustomerMarketingController, rateLimit: PublicRateLimitOptions): Router => {
+  const router = Router();
+  router.use(authenticate, requireUserRole(UserRole.CUSTOMER, UserRole.ADMIN));
+  router.get("/home", c.home);
+  router.get("/placements/:key", c.placement);
+  router.get("/offers", c.offers);
+  router.post("/offers/lookup", c.lookup);
+  router.get("/campaigns/:id", c.campaign);
+  router.post("/events", publicRateLimit(rateLimit), c.events);
   router.use(notFound);
   return router;
 };
@@ -126,10 +210,13 @@ export const createInternalRoutes = (
   permissionVerifier: PermissionVerifier,
   extra?: ExtraRoutes["internal"],
   availability?: AppAvailabilityController,
+  offers?: InternalOffersController,
 ): Router => {
   const router = Router();
   router.use(authenticate, requireServiceScope(...INTERNAL_CALLER_SCOPES));
   if (availability) router.get("/app-availability/:appKey", availability.get);
+  // Phase 2: effective offer lines for order pricing, order-service only
+  if (offers) router.post("/offers/effective", requireServiceScope("order"), offers.effective);
   extra?.(router, { permissionVerifier });
   router.use(notFound);
   return router;

@@ -1,4 +1,5 @@
-import { Database, Logger } from "@city-market/shared/node";
+import { EventType } from "@city-market/shared";
+import { Database, Logger, rabbitMQBus } from "@city-market/shared/node";
 import { config, marketingServiceAuthenticator } from "./config/env";
 import { createAuthPermissionVerifier } from "./infrastructure/http/auth-permission.verifier";
 import { createApp } from "./app";
@@ -8,6 +9,10 @@ import { EventOutboxRepository } from "./infrastructure/repositories/event-outbo
 import { AppExperienceAdminRepository } from "./infrastructure/repositories/app-experience-admin.repository";
 import { OutboxRelay } from "./application/services/event-relay.service";
 import { AppExperienceScheduler } from "./application/services/app-experience-scheduler.service";
+import { MarketingRepository } from "./infrastructure/repositories/marketing.repository";
+import { HttpServiceClients } from "./infrastructure/http/service-clients";
+import { createMarketingServices } from "./application/services/marketing-services";
+import { PriceChangedConsumer } from "./application/events/price-changed.consumer";
 
 const start = async () => {
   const db = Database.getInstance({
@@ -36,7 +41,20 @@ const start = async () => {
     pollIntervalMs: config.reconcileIntervalMs,
   });
 
+  // Phase 2 marketing platform. Events share the App Experience outbox and relay.
+  const clients = new HttpServiceClients({
+    catalogUrl: config.catalogServiceUrl,
+    vendorUrl: config.vendorServiceUrl,
+    mediaUrl: config.mediaServiceUrl,
+    cdnUrl: config.cdnUrl,
+    timeoutMs: config.dependencyTimeoutMs,
+    tokens: marketingServiceAuthenticator,
+  });
+  const marketing = createMarketingServices({ repo: new MarketingRepository(db), catalog: clients, vendors: clients, media: clients, cache, dispatcher: relay });
+  await marketing.ads.ensurePlacements();
+
   const app = createApp({
+    marketing,
     db,
     cache,
     healthCheckTimeoutMs: config.healthCheckTimeoutMs,
@@ -56,6 +74,11 @@ const start = async () => {
   // then the relay publishes anything still pending, from this run or an earlier one
   scheduler.start();
   relay.start();
+  // Consumers use the shared bus (it reconnects and re-binds by itself)
+  const priceChanged = new PriceChangedConsumer(marketing.offers);
+  rabbitMQBus
+    .subscribe(EventType.VENDOR_PRODUCT_PRICE_CHANGED, "marketing_service_price_changed", priceChanged.handle)
+    .catch((err) => Logger.error("[marketing] could not subscribe to price changes (retried on reconnect)", err));
 
   let stopping = false;
   const shutdown = (signal: string) => {

@@ -331,4 +331,78 @@ describe("catalog on MySQL", { skip: !host && "set CATALOG_TEST_DB_HOST to run" 
       assert.equal(bad.status, 400);
     });
   });
+
+  // Marketing platform foundations (Phase 2 / Phase A)
+  describe("price history, sales counters, best sellers, bulk reads", () => {
+    // A store lists each catalog product once: every seeded row gets its own store
+    const seed = async (_vendorId: string, globalProductId: string, price: number, vendorId = randomUUID()) => {
+      const id = randomUUID();
+      await admin.query(
+        `INSERT INTO vendor_products (id, vendor_id, global_product_id, price, stock_quantity, is_available) VALUES (?, ?, ?, ?, 10, TRUE)`,
+        [id, vendorId, globalProductId, price],
+      );
+      return id;
+    };
+
+    test("a price change records old/new/actor in one transaction; an unchanged price records nothing", async () => {
+      const repo = new VendorProductRepository(db);
+      const service = new CatalogService(repo, new CategoryRepository(db), new GlobalProductRepository(db));
+      const id = await seed(merchantB.vendorId, gp.d, 5);
+      const actor = randomUUID();
+      await service.updateVendorProductPrice(id, 6.5, actor);
+      await service.updateVendorProductPrice(id, 6.5, actor);
+      const history = await rows(`SELECT vendor_id, old_price, new_price, changed_by FROM vendor_product_price_history WHERE vendor_product_id = ?`, [id]);
+      const owner = (await rows(`SELECT vendor_id FROM vendor_products WHERE id = ?`, [id]))[0].vendor_id;
+      assert.deepEqual(history.map((h) => [h.vendor_id, Number(h.old_price), Number(h.new_price), h.changed_by]), [[owner, 5, 6.5, actor]]);
+      assert.equal(Number((await rows(`SELECT price FROM vendor_products WHERE id = ?`, [id]))[0].price), 6.5);
+      await assert.rejects(service.updateVendorProductPrice(id, -1, actor), (e: any) => e.statusCode === 400);
+      await assert.rejects(service.updateVendorProductPrice(id, Number.NaN, actor), (e: any) => e.statusCode === 400);
+    });
+
+    test("concurrent price changes are serialized: every change is in the history, chained", async () => {
+      const repo = new VendorProductRepository(db);
+      const id = await seed(merchantB.vendorId, gp.c, 10);
+      await Promise.all([11, 12, 13, 14].map((p) => repo.changePrice(id, p, null)));
+      const history = await rows(`SELECT old_price, new_price FROM vendor_product_price_history WHERE vendor_product_id = ? ORDER BY created_at, id`, [id]);
+      assert.equal(history.length, 4);
+      // Each change starts from the price the previous one left (no lost update): the old
+      // prices are the starting price plus every new price except the final one
+      const finalPrice = Number((await rows(`SELECT price FROM vendor_products WHERE id = ?`, [id]))[0].price);
+      const olds = history.map((h) => Number(h.old_price)).sort((a, b) => a - b);
+      const expected = [10, ...history.map((h) => Number(h.new_price)).filter((p) => p !== finalPrice)].sort((a, b) => a - b);
+      assert.deepEqual(olds, expected);
+    });
+
+    test("sales are recorded once per order (redelivery is a no-op) and drive best sellers", async () => {
+      const repo = new VendorProductRepository(db);
+      const top = await seed(merchantB.vendorId, gp.a, 3);
+      const second = await seed(merchantB.vendorId, gp.b, 3);
+      const order1 = randomUUID();
+      await repo.recordSales(order1, [
+        { vendorProductId: top, units: 2, grams: 0 },
+        { vendorProductId: second, units: 1, grams: 0 },
+      ]);
+      await repo.recordSales(order1, [{ vendorProductId: top, units: 2, grams: 0 }]);
+      await repo.recordSales(randomUUID(), [{ vendorProductId: top, units: 1, grams: 0 }]);
+      const daily = await rows(`SELECT SUM(orders_count) AS o, SUM(units_sold) AS u FROM vendor_product_sales_daily WHERE vendor_product_id = ?`, [top]);
+      assert.equal(Number(daily[0].o), 2);
+      assert.equal(Number(daily[0].u), 3);
+      const best = await repo.findBestSelling(30, 5);
+      assert.equal(best[0].id, top);
+      assert.equal(best[1].id, second);
+      const res = await app.call("GET", "/products/best-selling?days=30&limit=2", adminToken);
+      assert.equal(res.status, 200);
+      assert.equal(res.body.data[0].id, top);
+    });
+
+    test("bulk read by ids: only existing, not deleted products; bounded input", async () => {
+      const id = await seed(merchantB.vendorId, gp.d, 9);
+      const res = await app.call("POST", "/products/bulk", adminToken, { ids: [id, randomUUID()] });
+      assert.equal(res.status, 200);
+      assert.deepEqual(res.body.data.map((p: any) => p.id), [id]);
+      assert.equal(Number(res.body.data[0].price), 9);
+      assert.equal((await app.call("POST", "/products/bulk", adminToken, { ids: [] })).status, 400);
+      assert.equal((await app.call("POST", "/products/bulk", adminToken, { ids: Array.from({ length: 101 }, () => randomUUID()) })).status, 400);
+    });
+  });
 });

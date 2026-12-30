@@ -41,5 +41,8 @@ export const notificationPath = (n: Pick<AdminNotification, "metadata">): string
       return `/product-submissions?view=${encodeURIComponent(target.id)}`;
     case "order":
       return `/orders?order=${encodeURIComponent(target.id)}`;
+    case "offer":
+      // MEM Phase 2: the offer review screen arrives with Phase B; until then no link
+      return null;
   }
 };

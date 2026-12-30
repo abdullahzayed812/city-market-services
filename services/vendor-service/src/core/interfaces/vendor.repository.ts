@@ -21,7 +21,10 @@ export interface IVendorRepository {
   findById(id: string, connection?: PoolConnection): Promise<Vendor | null>;
   findByIdForUpdate(id: string, connection: PoolConnection): Promise<Vendor | null>;
   findByUserId(userId: string): Promise<Vendor | null>;
-  findAll(limit: number, offset: number, approvalStatus?: VendorApprovalStatus): Promise<Vendor[]>;
+  /** customerVisible: only active stores that aren't suspended (what non-admin users may see). */
+  findAll(limit: number, offset: number, approvalStatus?: VendorApprovalStatus, customerVisible?: boolean): Promise<Vendor[]>;
+  /** Approved, active, not suspended stores with coordinates within radiusKm, nearest first. */
+  findNearby(lat: number, lng: number, radiusKm: number, limit: number): Promise<Array<Vendor & { distanceKm: number }>>;
   countAll(): Promise<number>;
   findByIds(ids: string[]): Promise<Vendor[]>;
   findByStatus(status: string): Promise<Vendor[]>;

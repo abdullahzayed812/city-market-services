@@ -568,6 +568,77 @@ export class EventConsumer {
         { dedupeKey: `ADMIN_ORDER_CANCELLED:${customerOrderId}` },
       );
     });
+
+    // ── Marketing platform (marketing-service outbox; at-least-once, so every send is deduped
+    // on the entity and its revision) ──
+
+    // Operational message to the eligible stores of a newly published campaign (D-P7)
+    await rabbitMQBus.subscribe(EventType.CAMPAIGN_PUBLISHED, "notification_campaign_published", async (event: BaseEvent) => {
+      const { campaignId, revision, campaignTitleAr, campaignTitleEn, participationDeadline, vendorUserIds } = event.payload ?? {};
+      if (!campaignId || !Array.isArray(vendorUserIds)) return;
+      const deadline = typeof participationDeadline === "string" ? participationDeadline.slice(0, 10) : "";
+      for (const userId of vendorUserIds) {
+        if (typeof userId !== "string") continue;
+        await this.notificationService.sendNotification(
+          userId,
+          "MARKETING_CAMPAIGN",
+          "notification_campaign_published_title",
+          "notification_campaign_published_message",
+          { type: "MARKETING_CAMPAIGN", role: "VENDOR", campaignId, campaignTitleAr, campaignTitleEn, deadline },
+          { dedupeKey: `${EventType.CAMPAIGN_PUBLISHED}:${campaignId}:r${revision}` },
+        );
+      }
+    });
+
+    await rabbitMQBus.subscribe(EventType.OFFER_SUBMITTED, "notification_admin_offer_submitted", async (event: BaseEvent) => {
+      const { offerId, revision, campaignTitleAr, campaignTitleEn, shopName } = event.payload ?? {};
+      if (!offerId) return;
+      await this.notificationService.sendToAdmins(
+        "ADMIN_OFFER_REVIEW",
+        "notification_admin_offer_submitted_title",
+        "notification_admin_offer_submitted_message",
+        { type: "ADMIN_OFFER_REVIEW", offerId, campaignTitleAr, campaignTitleEn, shopName },
+        { dedupeKey: `${EventType.OFFER_SUBMITTED}:${offerId}:r${revision}` },
+      );
+    });
+
+    // The merchant hears about decisions and automatic pauses (not about their own actions)
+    await rabbitMQBus.subscribe(EventType.OFFER_STATUS_CHANGED, "notification_offer_status_changed", async (event: BaseEvent) => {
+      const { offerId, revision, vendorUserId, vendorId, action, status, campaignTitleAr, campaignTitleEn, productName, note } = event.payload ?? {};
+      if (!offerId || !vendorUserId) return;
+      const key =
+        action === "APPROVED"
+          ? "notification_offer_approved"
+          : action === "REJECTED"
+            ? "notification_offer_rejected"
+            : action === "AUTO_PAUSED"
+              ? "notification_offer_price_changed"
+              : action === "PAUSED"
+                ? "notification_offer_paused"
+                : action === "RESUMED"
+                  ? "notification_offer_resumed"
+                  : null;
+      if (!key) return;
+      await this.notificationService.sendNotification(
+        vendorUserId,
+        "MARKETING_OFFER",
+        `${key}_title`,
+        `${key}_message`,
+        {
+          type: "MARKETING_OFFER",
+          role: "VENDOR",
+          offerId,
+          vendorId,
+          status,
+          action,
+          campaignTitleAr: campaignTitleAr ?? "",
+          campaignTitleEn: campaignTitleEn ?? "",
+          productName: productName ?? "",
+          note: typeof note === "string" ? note.slice(0, 300) : undefined,
+        },
+        { dedupeKey: `${EventType.OFFER_STATUS_CHANGED}:${offerId}:r${revision}` },
+      );
+    });
   }
 
   // The courier the customer saw (and may have called) is gone; a new one is being found.

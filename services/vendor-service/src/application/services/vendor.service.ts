@@ -212,9 +212,13 @@ export class VendorService {
     return vendor;
   }
 
-  async getAllVendors(page: number = 1, limit: number = 20, approvalStatus?: VendorApprovalStatus): Promise<Vendor[]> {
+  async getAllVendors(page: number = 1, limit: number = 20, approvalStatus?: VendorApprovalStatus, customerVisible = false): Promise<Vendor[]> {
     const offset = (page - 1) * limit;
-    return this.vendorRepo.findAll(limit, offset, approvalStatus);
+    return this.vendorRepo.findAll(limit, offset, approvalStatus, customerVisible);
+  }
+
+  async getNearbyVendors(lat: number, lng: number, radiusKm: number, limit: number) {
+    return this.vendorRepo.findNearby(lat, lng, radiusKm, limit);
   }
 
   async countVendors(): Promise<number> {

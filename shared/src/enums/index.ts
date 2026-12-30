@@ -16,3 +16,4 @@ export * from "./vendor-approval-status.enum.js";
 export * from "./product-submission-status.enum.js";
 export * from "./app-experience.enum.js";
 export * from "./admin-permission.enum.js";
+export * from "./marketing.enum.js";

@@ -120,7 +120,9 @@ export class VendorController {
       const role = req.user?.role;
       // Only admins (and services) list stores that aren't approved
       const approvalStatus = role && role !== UserRole.ADMIN ? VendorApprovalStatus.APPROVED : (requested as VendorApprovalStatus | undefined);
-      const vendors = await this.vendorService.getAllVendors(page, limit, approvalStatus);
+      // Non-admin users (customers, merchants) never see deactivated or suspended stores
+      const customerVisible = !!role && role !== UserRole.ADMIN;
+      const vendors = await this.vendorService.getAllVendors(page, limit, approvalStatus, customerVisible);
       res.json(ApiResponse.success(vendors.map((v) => forViewer(v, req))));
     } catch (error) {
       next(error);
@@ -135,6 +137,24 @@ export class VendorController {
       }
       const vendors = await this.vendorService.getVendorsByIds(ids);
       res.json(ApiResponse.success(vendors.map((v) => forViewer(v, req))));
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  // GET /vendors/nearby?lat&lng&radiusKm(≤30, default 5)&limit(≤50, default 20)
+  getNearby = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const lat = Number(req.query.lat);
+      const lng = Number(req.query.lng);
+      if (!Number.isFinite(lat) || lat < -90 || lat > 90 || !Number.isFinite(lng) || lng < -180 || lng > 180) {
+        throw new ValidationError("invalid_coordinates");
+      }
+      const radius = req.query.radiusKm === undefined ? 5 : Number(req.query.radiusKm);
+      if (!Number.isFinite(radius) || radius <= 0 || radius > 30) throw new ValidationError("invalid_radius");
+      const limit = Math.min(50, Math.max(1, parseInt(req.query.limit as string) || 20));
+      const vendors = await this.vendorService.getNearbyVendors(lat, lng, radius, limit);
+      res.json(ApiResponse.success(vendors.map((v) => ({ ...forViewer(v, req), distanceKm: v.distanceKm }))));
     } catch (error) {
       next(error);
     }

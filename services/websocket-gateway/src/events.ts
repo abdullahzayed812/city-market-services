@@ -185,6 +185,10 @@ export const createEventHandler = (
     if (type === EventType.PRODUCT_SUBMISSION_REVIEWED && payload.vendorUserId) {
       io.to(`user:${payload.vendorUserId}`).emit(type, { submissionId: payload.submissionId, status: payload.status });
     }
+    // The merchant's own offer changed (review decision, admin pause, price-change pause): ids only
+    if (type === EventType.OFFER_STATUS_CHANGED && payload.vendorUserId) {
+      io.to(`user:${payload.vendorUserId}`).emit(type, { offerId: payload.offerId, status: payload.status, revision: payload.revision, eventId: event.id });
+    }
   };
 };
 

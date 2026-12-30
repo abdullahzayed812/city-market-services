@@ -92,7 +92,7 @@ describe("P1-07 scheduler and outbox on MySQL", { skip: !host && "set MARKETING_
     // Additive change on a database that already holds P1-03..P1-06 data: apply the old
     // three tables first, add data, then the full schema (as db-init does on `docker compose up`)
     const statements = readSchemaStatements();
-    const old = statements.filter((s) => !/app_experience_effective_state|app_experience_event_outbox/.test(s));
+    const old = statements.filter((s) => /CREATE TABLE IF NOT EXISTS (app_experience_configs|app_experience_rules|admin_audit_log) /.test(s));
     assert.equal(old.length, 3);
     await applySchema(conn, dbName, old);
     await seedAppConfigs(conn);

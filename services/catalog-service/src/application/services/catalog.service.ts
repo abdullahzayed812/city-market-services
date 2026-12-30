@@ -11,6 +11,7 @@ import {
   MeasurementType,
   WeightUnit,
   EventType,
+  ValidationError,
   type BulkAddVendorProductsFromGlobalItem,
   type BulkAddVendorProductsFromGlobalResult,
 } from "@city-market/shared";
@@ -153,7 +154,7 @@ export class CatalogService {
     return { products, total };
   }
 
-  async updateVendorProduct(id: string, data: UpdateVendorProductDto): Promise<void> {
+  async updateVendorProduct(id: string, data: UpdateVendorProductDto, changedBy: string | null = null): Promise<void> {
     const product = await this.getVendorProductById(id);
 
     if (data.globalCategoryId) {
@@ -177,8 +178,11 @@ export class CatalogService {
       }
     }
 
+    // A price change goes through changePrice (history + event); the rest is a plain update
+    if (data.price !== undefined && data.price !== null) {
+      await this.updateVendorProductPrice(id, Number(data.price), changedBy);
+    }
     const vendorUpdate: Partial<VendorProduct> = {
-      price: data.price,
       stockQuantity: data.stockQuantity,
       stockWeightGrams: data.stockWeightGrams,
       isAvailable: (data?.stockQuantity as number) > 0 || (data?.stockWeightGrams as number) > 0,
@@ -199,8 +203,38 @@ export class CatalogService {
     await this.vendorProductRepo.updateWeightStock(id, weight, updateAvailability);
   }
 
-  async updateVendorProductPrice(id: string, price: number): Promise<void> {
-    await this.vendorProductRepo.updatePrice(id, price);
+  // MEM marketing: every real price change is recorded and announced. marketing-service pauses
+  // any offer on the product (its reference price no longer matches); order-service also refuses
+  // to apply an offer whose reference price differs from the current price, so a lost event can
+  // never let a stale discount through.
+  async updateVendorProductPrice(id: string, price: number, changedBy: string | null = null): Promise<void> {
+    if (!Number.isFinite(price) || price <= 0) throw new ValidationError("invalid_price");
+    const changed = await this.vendorProductRepo.changePrice(id, price, changedBy);
+    if (!changed) {
+      await this.getVendorProductById(id); // 404 for a missing product; same price is a no-op
+      return;
+    }
+    try {
+      await rabbitMQBus.publish({
+        type: EventType.VENDOR_PRODUCT_PRICE_CHANGED,
+        payload: { vendorProductId: id, vendorId: changed.vendorId, oldPrice: changed.oldPrice, newPrice: price },
+        createdAt: new Date(),
+      });
+    } catch (error) {
+      Logger.error(`[CatalogService] could not announce the price change of ${id}`, error);
+    }
+  }
+
+  async getVendorProductsByIds(ids: string[]): Promise<VendorProduct[]> {
+    return this.vendorProductRepo.findByIds(Array.from(new Set(ids)));
+  }
+
+  async getBestSellingProducts(days: number, limit: number) {
+    return this.vendorProductRepo.findBestSelling(days, limit);
+  }
+
+  async recordDeliveredSales(customerOrderId: string, lines: Array<{ vendorProductId: string; units: number; grams: number }>): Promise<boolean> {
+    return this.vendorProductRepo.recordSales(customerOrderId, lines);
   }
 
   async decrementVendorStock(id: string, amount: number, type: MeasurementType = MeasurementType.UNIT, vendorUserId?: string): Promise<void> {

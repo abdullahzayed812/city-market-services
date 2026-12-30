@@ -12,6 +12,7 @@ export const createVendorRoutes = (controller: VendorController): Router => {
   router.post("/register", authorize(UserRole.VENDOR), controller.register);
   router.put("/me/registration", authorize(UserRole.VENDOR), controller.resubmit);
   router.get("/me", authorize(UserRole.VENDOR, UserRole.ADMIN), controller.getMyVendor);
+  router.get("/nearby", authorize(UserRole.CUSTOMER, UserRole.VENDOR, UserRole.ADMIN), controller.getNearby);
   router.get("/open", authorize(UserRole.VENDOR, UserRole.ADMIN), controller.getOpen);
   router.post("/bulk", authorize(UserRole.VENDOR, UserRole.ADMIN, UserRole.CUSTOMER), controller.getByIds);
   router.get("/count", authorize(UserRole.ADMIN), controller.getCount);

@@ -300,5 +300,19 @@
   "notification_admin_new_order_title": "New order",
   "notification_admin_new_order_message": "Order #{{orderId}} was placed and is waiting for the merchant.",
   "notification_admin_order_cancelled_title": "Order cancelled",
-  "notification_admin_order_cancelled_message": "Order #{{orderId}} was cancelled."
+  "notification_admin_order_cancelled_message": "Order #{{orderId}} was cancelled.",
+  "notification_campaign_published_title": "New campaign: {{campaignTitleEn}}",
+  "notification_campaign_published_message": "Your store can join \"{{campaignTitleEn}}\". Submit your offers before {{deadline}}.",
+  "notification_offer_approved_title": "Offer approved",
+  "notification_offer_approved_message": "Your offer in \"{{campaignTitleEn}}\" was approved and goes live on schedule.",
+  "notification_offer_rejected_title": "Offer not approved",
+  "notification_offer_rejected_message": "Your offer in \"{{campaignTitleEn}}\" was not approved. Open it to see the reason, edit and resubmit.",
+  "notification_offer_paused_title": "Offer paused",
+  "notification_offer_paused_message": "Your offer in \"{{campaignTitleEn}}\" was paused by the CityMarket team.",
+  "notification_offer_resumed_title": "Offer resumed",
+  "notification_offer_resumed_message": "Your offer in \"{{campaignTitleEn}}\" is live again.",
+  "notification_offer_price_changed_title": "Offer paused: price changed",
+  "notification_offer_price_changed_message": "The price of \"{{productName}}\" changed, so your offer was paused. Edit the offer and resubmit it for review.",
+  "notification_admin_offer_submitted_title": "New offer to review",
+  "notification_admin_offer_submitted_message": "{{shopName}} submitted an offer for \"{{campaignTitleEn}}\"."
 }

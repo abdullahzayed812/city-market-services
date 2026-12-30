@@ -3,6 +3,16 @@ import { MediaController } from "../controllers/media.controller";
 import { UserRole } from "@city-market/shared";
 import { authorize } from "@city-market/shared/node";
 import { uploadMemory } from "../middlewares/upload.middleware";
+import { ForbiddenError } from "@city-market/shared";
+import { AuthenticatedRequest } from "@city-market/shared/node";
+import { NextFunction, Response } from "express";
+
+// Admins and services (catalog / vendor-service remove replaced images). Anyone else: 403.
+const adminOrService = (req: AuthenticatedRequest, _res: Response, next: NextFunction) => {
+  if (req.authType === "service" && req.service) return next();
+  if (req.user?.role === UserRole.ADMIN) return next();
+  next(new ForbiddenError("insufficient_permissions"));
+};
 
 export const createMediaRoutes = (controller: MediaController): Router => {
   const router = Router();
@@ -23,10 +33,12 @@ export const createMediaRoutes = (controller: MediaController): Router => {
     controller.uploadFromUrl,
   );
 
-  // DELETE /media/file  — body: { key: string }
+  // DELETE /media/file  — body: { key: string }. Admins and services only: no app deletes
+  // through it, and a merchant could otherwise delete any public object (other stores' images,
+  // category icons, global product images).
   router.delete(
     "/media/file",
-    authorize(UserRole.VENDOR, UserRole.ADMIN),
+    adminOrService,
     controller.deleteFile,
   );
 

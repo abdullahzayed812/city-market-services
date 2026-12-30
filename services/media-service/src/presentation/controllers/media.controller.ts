@@ -111,6 +111,10 @@ export class MediaController {
       if (req.user?.role === UserRole.VENDOR && documentFolders.some((f) => key.startsWith(`${f}/`))) {
         throw new ForbiddenError("cannot_delete_documents");
       }
+      // Marketing images are managed by marketing-service only (it deletes replaced ones)
+      if (key.startsWith("marketing/") || key.startsWith("offer-images/")) {
+        throw new ForbiddenError("insufficient_permissions");
+      }
       // Product-proposal photos are managed by catalog-service only
       if (req.authType !== "service" && key.startsWith("product-submissions/")) {
         throw new ForbiddenError("insufficient_permissions");

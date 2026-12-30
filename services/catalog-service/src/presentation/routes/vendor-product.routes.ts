@@ -12,6 +12,8 @@ export const createVendorProductRoutes = (controller: VendorProductController): 
   router.post("/products", writers, controller.create);
   router.get("/products", controller.getAll);
   router.get("/products/search", controller.search);
+  router.get("/products/best-selling", controller.bestSelling);
+  router.post("/products/bulk", controller.getByIds);
   router.get("/products/vendor/:vendorId", controller.getByVendor);
   router.post(
     "/products/vendor/:vendorId/bulk-add-global",

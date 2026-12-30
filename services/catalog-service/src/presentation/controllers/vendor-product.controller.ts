@@ -96,6 +96,30 @@ export class VendorProductController {
     }
   };
 
+  // POST /products/bulk { ids: string[] (1..100) } → live products (any order; missing ids left out)
+  getByIds = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const ids = req.body?.ids;
+      if (!Array.isArray(ids) || ids.length === 0 || ids.length > 100 || !ids.every((i) => typeof i === "string" && i.length <= 36)) {
+        throw new ValidationError("ids_must_be_an_array");
+      }
+      res.json(ApiResponse.success(await this.catalogService.getVendorProductsByIds(ids)));
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  // GET /products/best-selling?days=30&limit=20 → available products by delivered orders
+  bestSelling = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const days = Math.min(90, Math.max(1, parseInt(req.query.days as string) || 30));
+      const limit = Math.min(50, Math.max(1, parseInt(req.query.limit as string) || 20));
+      res.json(ApiResponse.success(await this.catalogService.getBestSellingProducts(days, limit)));
+    } catch (error) {
+      next(error);
+    }
+  };
+
   search = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
       const page = parseInt(req.query.page as string) || 1;
@@ -128,7 +152,7 @@ export class VendorProductController {
       await this.assertCanWriteProduct(req);
       // vendorId is the product's store; it is never moved through an update
       const { vendorId: _ignored, ...data } = req.body ?? {};
-      await this.catalogService.updateVendorProduct(req.params.id, data);
+      await this.catalogService.updateVendorProduct(req.params.id, data, req.user?.userId ?? null);
       res.json(ApiResponse.success(null, "vendor_product_updated"));
     } catch (error) {
       next(error);
@@ -155,7 +179,7 @@ export class VendorProductController {
     try {
       await this.assertCanWriteProduct(req);
       if (req.body.price) {
-        await this.catalogService.updateVendorProductPrice(req.params.id, req.body.price);
+        await this.catalogService.updateVendorProductPrice(req.params.id, Number(req.body.price), req.user?.userId ?? null);
       } else {
         throw new ValidationError("price_must_be_provided");
       }

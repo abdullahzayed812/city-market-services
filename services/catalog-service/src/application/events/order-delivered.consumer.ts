@@ -43,5 +43,28 @@ export class OrderDeliveredConsumer {
     } catch (error: any) {
       Logger.error(`Stock commit failed for order ${customerOrderId}`, error);
     }
+
+    // MEM marketing: delivered sales per product for the "best-selling" section (once per order)
+    try {
+      const lines = (items as any[])
+        .filter((i) => typeof i?.vendorProductId === "string")
+        .map((i) => ({
+          vendorProductId: i.vendorProductId,
+          units: Number(i.quantity) || 0,
+          grams: Number(i.actualWeightGrams) || Number(i.requestedWeightGrams) || Math.round((Number(i.weight) || 0) * 1000),
+        }));
+      // One line per product even if the payload repeats one (several vendor orders never share a product row)
+      const merged = new Map<string, { vendorProductId: string; units: number; grams: number }>();
+      for (const l of lines) {
+        const m = merged.get(l.vendorProductId);
+        if (m) {
+          m.units += l.units;
+          m.grams += l.grams;
+        } else merged.set(l.vendorProductId, { ...l });
+      }
+      if (customerOrderId && merged.size > 0) await this.catalogService.recordDeliveredSales(customerOrderId, [...merged.values()]);
+    } catch (error: any) {
+      Logger.error(`Recording sales failed for order ${customerOrderId}`, error);
+    }
   }
 }

@@ -41,6 +41,8 @@ export const AdminQueryKeys = {
   notifications: "adminNotifications",
   /** MEM admin screens (configs, previews, rules, history); must match MemAdminQueryKeys.root */
   appExperience: "memAdmin",
+  /** MEM marketing screens (campaigns, offers, ads, placements, homepage layout) */
+  marketing: "memMarketing",
 } as const;
 
 const K = AdminQueryKeys;
@@ -103,6 +105,8 @@ export const ADMIN_EVENT_INVALIDATIONS: Partial<Record<EventType, readonly strin
   [EventType.OFFICE_APPROVAL_UPDATED]: OFFICES,
   [EventType.PRODUCT_SUBMISSION_CREATED]: SUBMISSIONS,
   [EventType.PRODUCT_SUBMISSION_REVIEWED]: [...SUBMISSIONS, ...PRODUCTS],
+  [EventType.OFFER_SUBMITTED]: [K.marketing],
+  [EventType.OFFER_STATUS_CHANGED]: [K.marketing],
 };
 
 /** ADMIN_DATA_CHANGED `resource` (first admin-service path segment) → query-key roots. */
@@ -113,6 +117,8 @@ export const ADMIN_RESOURCE_INVALIDATIONS: Record<string, readonly string[]> = {
   "delivery-offices": [...OFFICES, K.users],
   orders: ORDERS,
   "product-submissions": [...SUBMISSIONS, ...PRODUCTS],
+  // marketing-service writes (campaigns, offers, ads, placements, homepage)
+  marketing: [K.marketing],
   categories: [K.categories, K.products],
   products: [K.products],
   "global-products": PRODUCTS,
@@ -163,6 +169,7 @@ export type AdminNotificationTarget =
   | { screen: "office"; id: string }
   | { screen: "submission"; id: string }
   | { screen: "order"; id: string }
+  | { screen: "offer"; id: string }
   | null;
 
 export const adminNotificationTarget = (metadata: Record<string, any> | null | undefined): AdminNotificationTarget => {
@@ -176,6 +183,8 @@ export const adminNotificationTarget = (metadata: Record<string, any> | null | u
       return metadata.officeId ? { screen: "office", id: metadata.officeId } : null;
     case "ADMIN_PRODUCT_SUBMISSION":
       return metadata.submissionId ? { screen: "submission", id: metadata.submissionId } : null;
+    case "ADMIN_OFFER_REVIEW":
+      return metadata.offerId ? { screen: "offer", id: metadata.offerId } : null;
     case "ADMIN_DELIVERY_ISSUE":
     case "ADMIN_ORDER_ISSUE":
     case "ADMIN_NEW_ORDER":
@@ -193,4 +202,4 @@ export const adminNotificationTarget = (metadata: Record<string, any> | null | u
  */
 export type AdminUnreadSummary = Record<Exclude<AdminNotificationTarget, null>["screen"], string[]>;
 
-export const emptyAdminUnreadSummary = (): AdminUnreadSummary => ({ vendor: [], courier: [], office: [], submission: [], order: [] });
+export const emptyAdminUnreadSummary = (): AdminUnreadSummary => ({ vendor: [], courier: [], office: [], submission: [], order: [], offer: [] });

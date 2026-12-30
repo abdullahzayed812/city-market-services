@@ -89,7 +89,7 @@ const json = (v: unknown): Record<string, unknown> | null => {
   return v as Record<string, unknown>;
 };
 
-const toAudit = (r: RowDataPacket): AuditEntry => ({
+export const toAudit = (r: RowDataPacket): AuditEntry => ({
   id: r.id,
   actorUserId: r.actor_user_id,
   actorRole: r.actor_role,

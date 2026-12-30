@@ -30,6 +30,7 @@ Read in this order:
 6. [P1-07 scheduler, reconciler, WebSocket routing](mem/mem-app-experience-scheduler.md)
 7. P1-08 backend enforcement: [implementation notes, decisions and operations runbook](mem/mem-p1-08-backend-enforcement.md) (deploy order, env vars, shadow default, activation, monitoring, rollback: §8), with the [audit](mem/mem-p1-08-backend-enforcement-audit.md) as a historical record
 8. [P1-18 client integration of the seven gated apps](mem/mem-p1-18-application-integration.md), with its [final report](mem/mem-p1-18-final-report.md)
+9. [Phase 2 marketing platform and customer home: audit and plan](mem/mem-p2-marketing-platform-audit.md) (ads, placements, R2 uploads, vendor campaigns and offers, dynamic homepage)
 
 ## Admin
 - [App Experience (MEM) management in the admin web dashboard and admin mobile app](admin/admin-mem-management.md): screens, permissions, API mapping, real-time sync, tests

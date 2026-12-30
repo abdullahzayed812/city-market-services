@@ -30,6 +30,13 @@ export interface MarketingConfig {
   reconcileIntervalMs: number;
   // P1-07: how often the outbox relay looks for events that are still unpublished
   outboxRelayIntervalMs: number;
+  // Marketing platform (Phase 2): other services this one reads from, and the public image base
+  catalogServiceUrl: string;
+  vendorServiceUrl: string;
+  mediaServiceUrl: string;
+  cdnUrl: string;
+  // Timeout of one call to catalog / vendor / media
+  dependencyTimeoutMs: number;
 }
 
 export const config = ConfigLoader.load<MarketingConfig>({
@@ -56,6 +63,11 @@ export const config = ConfigLoader.load<MarketingConfig>({
   publicRateLimitWindowMs: { env: "PUBLIC_RATE_LIMIT_WINDOW_MS", default: 60000 },
   reconcileIntervalMs: { env: "APP_EXPERIENCE_RECONCILE_INTERVAL_MS", default: 30000 },
   outboxRelayIntervalMs: { env: "APP_EXPERIENCE_OUTBOX_RELAY_INTERVAL_MS", default: 5000 },
+  catalogServiceUrl: { env: "CATALOG_SERVICE_URL", default: "http://localhost:3004" },
+  vendorServiceUrl: { env: "VENDOR_SERVICE_URL", default: "http://localhost:3003" },
+  mediaServiceUrl: { env: "MEDIA_SERVICE_URL", default: "http://localhost:3012" },
+  cdnUrl: { env: "CDN_URL", default: "https://pub-7511c1b2d5e34cdb8067140032d3eec0.r2.dev" },
+  dependencyTimeoutMs: { env: "MARKETING_DEPENDENCY_TIMEOUT_MS", default: 3000 },
 });
 
 // Service-to-service identity (client credentials → token with scope "marketing").

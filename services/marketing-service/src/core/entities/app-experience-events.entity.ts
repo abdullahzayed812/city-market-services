@@ -38,8 +38,9 @@ export interface EffectiveStateRecord {
 export interface OutboxEvent {
   /** The event's id on the wire; consumers drop duplicates by it. */
   eventId: string;
-  type: EventType.APP_CONFIG_CHANGED | EventType.ADMIN_DATA_CHANGED;
-  appKey: AppExperienceKey;
+  type: EventType;
+  /** The gated app it concerns; null for marketing events (campaigns, offers, ads). */
+  appKey: AppExperienceKey | null;
   payload: Record<string, unknown>;
   createdAt: number;
   /** The relay leaves the row alone before this instant (the writer publishes it first). */

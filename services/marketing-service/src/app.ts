@@ -28,6 +28,9 @@ import { IAppAvailabilityRepository } from "./core/interfaces/app-availability.r
 import { AppAvailabilityRepository } from "./infrastructure/repositories/app-availability.repository";
 import { AppAvailabilityService } from "./application/services/app-availability.service";
 import { AppAvailabilityController } from "./presentation/controllers/app-availability.controller";
+import { MarketingServices } from "./application/services/marketing-services";
+import { CustomerMarketingController, InternalOffersController, MarketingAdminController, MerchantMarketingController } from "./presentation/controllers/marketing.controller";
+import { createCustomerRoutes, createMerchantRoutes } from "./presentation/routes/route-categories";
 
 export interface AppDependencies {
   db: Pick<IDatabase, "getPool">;
@@ -63,6 +66,14 @@ export interface AppDependencies {
   secondInvalidationDelayMs?: number;
   /** Tests and test fixtures only: handlers behind each category's guard. Never set in server.ts. */
   extraRoutes?: ExtraRoutes;
+  /**
+   * Phase 2 marketing platform (campaigns, ads, offers, homepage). server.ts builds it with
+   * createMarketingServices (the dispatcher passed there should be this app's dispatcher).
+   * Without it the /admin/marketing, /merchant, /customer and /internal/offers routes don't exist.
+   */
+  marketing?: MarketingServices;
+  /** Per-user limit on POST /customer/events (default 120 per minute per IP). */
+  customerEventsRateLimit?: Omit<PublicRateLimitOptions, "clock">;
 }
 
 // The service's HTTP surface: health, then the three route categories, each with its own
@@ -94,6 +105,8 @@ export const createApp = ({
   onAdminWrite,
   secondInvalidationDelayMs,
   extraRoutes = {},
+  marketing,
+  customerEventsRateLimit = { max: 120, windowMs: 60_000 },
 }: AppDependencies): Express => {
   const app = express();
   app.disable("x-powered-by");
@@ -139,11 +152,18 @@ export const createApp = ({
     clock,
     secondInvalidationDelayMs,
   });
-  app.use("/admin", createAdminRoutes(permissionVerifier, new AppExperienceAdminController(adminService), extraRoutes.admin));
+  app.use(
+    "/admin",
+    createAdminRoutes(permissionVerifier, new AppExperienceAdminController(adminService), extraRoutes.admin, marketing ? new MarketingAdminController(marketing) : undefined),
+  );
+  if (marketing) {
+    app.use("/merchant", createMerchantRoutes(new MerchantMarketingController(marketing)));
+    app.use("/customer", createCustomerRoutes(new CustomerMarketingController(marketing), { ...customerEventsRateLimit, clock }));
+  }
   const availability = new AppAvailabilityController(
     new AppAvailabilityService({ repo: repos.availability ?? new AppAvailabilityRepository(db), clock }),
   );
-  app.use("/internal", createInternalRoutes(permissionVerifier, extraRoutes.internal, availability));
+  app.use("/internal", createInternalRoutes(permissionVerifier, extraRoutes.internal, availability, marketing ? new InternalOffersController(marketing.offers) : undefined));
 
   // Everything below requires a user or service token
   app.use(authenticate);

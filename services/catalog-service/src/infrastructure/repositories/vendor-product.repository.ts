@@ -180,6 +180,97 @@ export class VendorProductRepository implements IVendorProductRepository {
     await this.pool.execute(query, [price, id]);
   }
 
+  async changePrice(id: string, price: number, changedBy: string | null): Promise<{ oldPrice: number; vendorId: string } | null> {
+    const conn = await this.pool.getConnection();
+    try {
+      await conn.beginTransaction();
+      const [rows] = await conn.query<RowDataPacket[]>("SELECT vendor_id, price FROM vendor_products WHERE id = ? AND deleted_at IS NULL FOR UPDATE", [id]);
+      if (rows.length === 0) {
+        await conn.rollback();
+        return null;
+      }
+      const oldPrice = Number(rows[0].price);
+      if (Math.round(oldPrice * 100) === Math.round(Number(price) * 100)) {
+        await conn.rollback();
+        return null;
+      }
+      await conn.query("UPDATE vendor_products SET price = ? WHERE id = ?", [price, id]);
+      await conn.query(
+        "INSERT INTO vendor_product_price_history (id, vendor_product_id, vendor_id, old_price, new_price, changed_by) VALUES (?, ?, ?, ?, ?, ?)",
+        [randomUUID(), id, rows[0].vendor_id, oldPrice, price, changedBy],
+      );
+      await conn.commit();
+      return { oldPrice, vendorId: rows[0].vendor_id };
+    } catch (err) {
+      await conn.rollback().catch(() => {});
+      throw err;
+    } finally {
+      conn.release();
+    }
+  }
+
+  async findByIds(ids: string[]): Promise<VendorProduct[]> {
+    if (ids.length === 0) return [];
+    const [rows] = await this.pool.query<RowDataPacket[]>(
+      `SELECT vp.*, gp.name, gp.description, gp.image_url, gp.global_category_id, gp.measurement_type, gp.weight_unit,
+              gc.name as global_category_name, vc.name as vendor_category_name
+       FROM vendor_products vp
+       JOIN global_products gp ON vp.global_product_id = gp.id
+       LEFT JOIN categories gc ON gp.global_category_id = gc.id
+       LEFT JOIN categories vc ON vp.vendor_category_id = vc.id
+       WHERE vp.id IN (?) AND vp.deleted_at IS NULL`,
+      [ids],
+    );
+    return rows.map((row) => this.mapToEntity(row));
+  }
+
+  async findBestSelling(days: number, limit: number): Promise<Array<VendorProduct & { soldOrders: number }>> {
+    const [rows] = await this.pool.query<RowDataPacket[]>(
+      `SELECT vp.*, gp.name, gp.description, gp.image_url, gp.global_category_id, gp.measurement_type, gp.weight_unit,
+              gc.name as global_category_name, vc.name as vendor_category_name, s.sold_orders
+       FROM (SELECT vendor_product_id, SUM(orders_count) AS sold_orders
+               FROM vendor_product_sales_daily
+              WHERE sale_date >= DATE_SUB(UTC_DATE(), INTERVAL ? DAY)
+              GROUP BY vendor_product_id) s
+       JOIN vendor_products vp ON vp.id = s.vendor_product_id
+       JOIN global_products gp ON vp.global_product_id = gp.id
+       LEFT JOIN categories gc ON gp.global_category_id = gc.id
+       LEFT JOIN categories vc ON vp.vendor_category_id = vc.id
+       WHERE vp.deleted_at IS NULL AND vp.is_available = TRUE
+       ORDER BY s.sold_orders DESC, vp.created_at DESC, vp.id
+       LIMIT ?`,
+      [Math.max(0, days - 1), limit],
+    );
+    return rows.map((row) => ({ ...this.mapToEntity(row), soldOrders: Number(row.sold_orders) }));
+  }
+
+  async recordSales(customerOrderId: string, lines: Array<{ vendorProductId: string; units: number; grams: number }>): Promise<boolean> {
+    const conn = await this.pool.getConnection();
+    try {
+      await conn.beginTransaction();
+      const [res] = await conn.query<ResultSetHeader>("INSERT IGNORE INTO sales_recorded_orders (customer_order_id) VALUES (?)", [customerOrderId]);
+      if (res.affectedRows !== 1) {
+        await conn.rollback();
+        return false;
+      }
+      for (const l of lines) {
+        await conn.query(
+          `INSERT INTO vendor_product_sales_daily (vendor_product_id, sale_date, orders_count, units_sold, grams_sold)
+           VALUES (?, UTC_DATE(), 1, ?, ?)
+           ON DUPLICATE KEY UPDATE orders_count = orders_count + 1, units_sold = units_sold + VALUES(units_sold), grams_sold = grams_sold + VALUES(grams_sold)`,
+          [l.vendorProductId, Math.max(0, Math.round(l.units)), Math.max(0, Math.round(l.grams))],
+        );
+      }
+      await conn.commit();
+      return true;
+    } catch (err) {
+      await conn.rollback().catch(() => {});
+      throw err;
+    } finally {
+      conn.release();
+    }
+  }
+
   async decrementStock(id: string, quantity: number): Promise<void> {
     const query = "UPDATE vendor_products SET stock_quantity = stock_quantity - ? WHERE id = ? AND stock_quantity >= ?";
     const [result] = await this.pool.execute<ResultSetHeader>(query, [quantity, id, quantity]);

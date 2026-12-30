@@ -25,7 +25,7 @@ const CORRELATION_RE = /^[A-Za-z0-9._:-]{1,64}$/;
  * never read. Client-supplied values are bounded and filtered; tokens, cookies and bodies
  * are never recorded.
  */
-const auditContext = (req: AuthenticatedRequest, res: Response): AuditContext => {
+export const auditContext = (req: AuthenticatedRequest, res: Response): AuditContext => {
   const correlation = String(res.getHeader("X-Correlation-ID") ?? "");
   const ua = req.get("user-agent");
   return {

@@ -6,6 +6,14 @@ import {
   AppExperienceKey,
   AppExperienceRuleMode,
   AppExperienceRuleStatus,
+  AdDestinationType,
+  AdSource,
+  AdStatus,
+  CampaignOfferKind,
+  CampaignStatus,
+  OfferDiscountType,
+  OfferPauseReason,
+  OfferStatus,
 } from "@city-market/shared";
 import { readSchemaStatements, SCHEMA_PATH, SEEDED_APP_KEYS, assertSafeDbName } from "../infrastructure/database/schema-tools";
 
@@ -19,13 +27,31 @@ const enumValues = (stmt: string, column: string) => {
 const sorted = (o: object) => Object.values(o).sort();
 
 describe("schema.sql", () => {
-  test("exactly the Phase 01 tables (P1-03 three + P1-07 state and outbox), nothing else", () => {
-    assert.equal(statements.length, 5);
-    for (const t of ["app_experience_configs", "app_experience_rules", "admin_audit_log", "app_experience_effective_state", "app_experience_event_outbox"]) {
-      assert.ok(table(t), t);
-    }
+  test("exactly the Phase 01 tables plus the Phase 2 marketing platform tables, nothing else", () => {
+    const phase01 = ["app_experience_configs", "app_experience_rules", "admin_audit_log", "app_experience_effective_state", "app_experience_event_outbox"];
+    const phase2 = ["ad_placements", "campaigns", "ads", "offers", "offer_items", "offer_history", "home_layouts", "home_layout_versions", "marketing_daily_stats"];
+    assert.equal(statements.length, phase01.length + phase2.length);
+    for (const t of [...phase01, ...phase2]) assert.ok(table(t), t);
+    // Coupons stay out of V1 (D-P2)
     const raw = fs.readFileSync(SCHEMA_PATH, "utf8");
-    assert.doesNotMatch(raw, /\b(campaign|coupon|offer|advert|ads_)\w*\b/i);
+    assert.doesNotMatch(raw, /\bcoupon\w*\b/i);
+  });
+
+  test("marketing enums match the shared contracts (no drift)", () => {
+    assert.deepEqual(enumValues(table("campaigns"), "status"), sorted(CampaignStatus));
+    assert.deepEqual(enumValues(table("campaigns"), "offer_kind"), sorted(CampaignOfferKind));
+    assert.deepEqual(enumValues(table("offers"), "status"), sorted(OfferStatus));
+    assert.deepEqual(enumValues(table("offers"), "pause_reason"), sorted(OfferPauseReason));
+    assert.deepEqual(enumValues(table("offer_items"), "discount_type"), sorted(OfferDiscountType));
+    assert.deepEqual(enumValues(table("ads"), "status"), sorted(AdStatus));
+    assert.deepEqual(enumValues(table("ads"), "source"), sorted(AdSource));
+    assert.deepEqual(enumValues(table("ads"), "destination_type"), sorted(AdDestinationType));
+  });
+
+  test("financial guards are enforced by the database too", () => {
+    assert.match(table("offer_items"), /sale_price > 0 AND sale_price < reference_price AND discount_pct > 0 AND discount_pct <= 50/);
+    assert.match(table("campaigns"), /max_discount_pct <= 50/);
+    assert.match(table("offers"), /\(status = 'PAUSED'\) = \(pause_reason IS NOT NULL\)/);
   });
 
   test("safe to re-run: only CREATE TABLE IF NOT EXISTS, no destructive or data statements", () => {

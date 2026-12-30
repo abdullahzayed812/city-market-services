@@ -13,7 +13,7 @@ const toRow = (r: RowDataPacket): OutboxRow => ({
   seq: Number(r.seq),
   eventId: r.event_id,
   type: r.event_type,
-  appKey: r.app_key as AppExperienceKey,
+  appKey: (r.app_key ?? null) as AppExperienceKey | null,
   payload: parsePayload(r.payload),
   attempts: Number(r.attempts),
   availableAt: Number(r.available_at_ms),

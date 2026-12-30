@@ -131,3 +131,33 @@ CREATE TABLE product_submission_history (
   INDEX idx_submission_history (submission_id, created_at),
   FOREIGN KEY (submission_id) REFERENCES product_submissions(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- MEM marketing: every change of a vendor product's price (admins see it while reviewing an
+-- offer; an offer is only applied while the price equals the one it was approved with)
+CREATE TABLE vendor_product_price_history (
+  id VARCHAR(36) PRIMARY KEY,
+  vendor_product_id VARCHAR(36) NOT NULL,
+  vendor_id VARCHAR(36) NOT NULL,
+  old_price DECIMAL(10, 2) NOT NULL,
+  new_price DECIMAL(10, 2) NOT NULL,
+  changed_by VARCHAR(36) NULL,
+  created_at TIMESTAMP(3) DEFAULT CURRENT_TIMESTAMP(3),
+  INDEX idx_price_history_product (vendor_product_id, created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- MEM marketing: delivered sales per product and UTC day ("best-selling" homepage section).
+-- Written once per delivered customer order (sales_recorded_orders makes it idempotent).
+CREATE TABLE vendor_product_sales_daily (
+  vendor_product_id VARCHAR(36) NOT NULL,
+  sale_date DATE NOT NULL,
+  orders_count INT UNSIGNED NOT NULL DEFAULT 0,
+  units_sold INT UNSIGNED NOT NULL DEFAULT 0,
+  grams_sold BIGINT UNSIGNED NOT NULL DEFAULT 0,
+  PRIMARY KEY (vendor_product_id, sale_date),
+  INDEX idx_sales_date (sale_date)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE sales_recorded_orders (
+  customer_order_id VARCHAR(36) PRIMARY KEY,
+  recorded_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

@@ -67,11 +67,42 @@ export class VendorRepository implements IVendorRepository {
   }
 
   // Callers (admin dashboard, customer apps) load the full list and page it themselves
-  async findAll(limit: number, offset: number, approvalStatus?: VendorApprovalStatus): Promise<Vendor[]> {
-    const [rows] = approvalStatus
-      ? await this.pool.query<RowDataPacket[]>("SELECT * FROM vendors WHERE approval_status = ? ORDER BY created_at ASC", [approvalStatus])
-      : await this.pool.query<RowDataPacket[]>("SELECT * FROM vendors ORDER BY created_at ASC");
+  async findAll(limit: number, offset: number, approvalStatus?: VendorApprovalStatus, customerVisible = false): Promise<Vendor[]> {
+    const where: string[] = [];
+    const params: unknown[] = [];
+    if (approvalStatus) {
+      where.push("approval_status = ?");
+      params.push(approvalStatus);
+    }
+    // Deactivated or suspended stores are hidden from customers and other merchants
+    if (customerVisible) where.push("is_active = TRUE AND status <> 'SUSPENDED'");
+    const [rows] = await this.pool.query<RowDataPacket[]>(
+      `SELECT * FROM vendors ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY created_at ASC`,
+      params,
+    );
     return rows.map((row) => this.mapToEntity(row));
+  }
+
+  async findNearby(lat: number, lng: number, radiusKm: number, limit: number): Promise<Array<Vendor & { distanceKm: number }>> {
+    // Bounding box first (cheap), then the great-circle distance (haversine, earth radius 6371 km)
+    const dLat = radiusKm / 111.045;
+    const dLng = radiusKm / (111.045 * Math.max(0.01, Math.cos((lat * Math.PI) / 180)));
+    const [rows] = await this.pool.query<RowDataPacket[]>(
+      `SELECT * FROM (
+         SELECT v.*, 6371 * 2 * ASIN(SQRT(
+                  POWER(SIN(RADIANS(v.latitude - ?) / 2), 2) +
+                  COS(RADIANS(?)) * COS(RADIANS(v.latitude)) * POWER(SIN(RADIANS(v.longitude - ?) / 2), 2))) AS distance_km
+           FROM vendors v
+          WHERE v.approval_status = 'APPROVED' AND v.is_active = TRUE AND v.status <> 'SUSPENDED'
+            AND v.latitude IS NOT NULL AND v.longitude IS NOT NULL
+            AND v.latitude BETWEEN ? AND ? AND v.longitude BETWEEN ? AND ?
+       ) n
+       WHERE n.distance_km <= ?
+       ORDER BY n.distance_km ASC, n.id
+       LIMIT ?`,
+      [lat, lat, lng, lat - dLat, lat + dLat, lng - dLng, lng + dLng, radiusKm, limit],
+    );
+    return rows.map((row) => ({ ...this.mapToEntity(row), distanceKm: Math.round(Number(row.distance_km) * 100) / 100 }));
   }
 
   async countAll(): Promise<number> {

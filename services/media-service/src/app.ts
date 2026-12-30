@@ -10,6 +10,9 @@ import { SubmissionImageService } from "./application/services/submission-image.
 import { parseFormats } from "./application/services/submission-image.validator";
 import { SubmissionImageController } from "./presentation/controllers/submission-image.controller";
 import { createSubmissionImageRoutes } from "./presentation/routes/submission-image.routes";
+import { createMarketingImageRoutes } from "./presentation/routes/marketing-image.routes";
+import { MarketingImageService } from "./application/services/marketing-image.service";
+import { MarketingImageController } from "./presentation/controllers/marketing-image.controller";
 import { errorHandler, authenticate, Logger } from "@city-market/shared/node";
 import { config } from "./config/env";
 
@@ -66,6 +69,14 @@ export const createApp = () => {
     config.privateSignedUrlTtlSeconds,
   );
   const submissionImageController = new SubmissionImageController(submissionImageService);
+  // MEM marketing images: admin uploads (public), merchant offer images (private until approved)
+  const marketingImageController = new MarketingImageController(
+    new MarketingImageService(storage, privateStorage, {
+      maxPixels: config.submissionImageMaxPixels,
+      outputMaxSide: config.submissionImageOutputMaxSide,
+      signedUrlTtlSeconds: config.privateSignedUrlTtlSeconds,
+    }),
+  );
 
   // Liveness probe: static, no data, so it stays ahead of the global authenticate (behind it,
   // it answered 401 and container health checks could never pass)
@@ -79,6 +90,14 @@ export const createApp = () => {
     "/",
     createSubmissionImageRoutes(submissionImageController, {
       maxBytes: config.submissionImageMaxBytes,
+      uploadLimit: config.submissionUploadLimit,
+      uploadWindowMs: config.submissionUploadWindowMs,
+    }),
+  );
+
+  app.use(
+    "/",
+    createMarketingImageRoutes(marketingImageController, {
       uploadLimit: config.submissionUploadLimit,
       uploadWindowMs: config.submissionUploadWindowMs,
     }),

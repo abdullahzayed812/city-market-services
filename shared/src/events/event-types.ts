@@ -56,6 +56,16 @@ export enum EventType {
   // An app's App Experience config or rules changed (marketing-service); payload { appKey, configVersion }
   APP_CONFIG_CHANGED = "APP_CONFIG_CHANGED",
 
+  // MEM marketing (marketing-service, through its outbox)
+  // An admin published a vendor-targeted campaign; payload { campaignId, revision, vendorUserIds, title }
+  CAMPAIGN_PUBLISHED = "CAMPAIGN_PUBLISHED",
+  // A merchant submitted an offer (or a new revision) for review; payload { offerId, revision, campaignId, vendorId }
+  OFFER_SUBMITTED = "OFFER_SUBMITTED",
+  // Admin decision, or an automatic pause; payload { offerId, revision, vendorUserId, status, reason?, note? }
+  OFFER_STATUS_CHANGED = "OFFER_STATUS_CHANGED",
+  // catalog-service: a vendor product's price changed; payload { vendorProductId, vendorId, oldPrice, newPrice }
+  VENDOR_PRODUCT_PRICE_CHANGED = "VENDOR_PRODUCT_PRICE_CHANGED",
+
   // SLA Timer Events
   SLA_TIMER_STARTED = "SLA_TIMER_STARTED",
   SLA_VENDOR_CONFIRMATION_EXPIRED = "SLA_VENDOR_CONFIRMATION_EXPIRED",
